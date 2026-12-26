@@ -1,0 +1,111 @@
+package com.craftphone.client;
+
+import com.craftphone.Net;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public class ChatScreen extends PhoneScreen {
+    private UUID peer;
+    private int scroll;
+    private EditBox input;
+
+    public ChatScreen() { super("Сообщения"); }
+
+    @Override
+    protected void init() {
+        super.init();
+        String draft = input == null ? "" : input.getValue();
+        input = new EditBox(font, left + 4, top + H - 20, W - 44, 16, Component.literal("Сообщение"));
+        input.setMaxLength(Net.MAX_TEXT);
+        input.setValue(draft);
+        addRenderableWidget(input);
+    }
+
+    @Override
+    public void tick() { input.tick(); }
+
+    @Override
+    protected void back() {
+        if (peer == null) {
+            super.back();
+        } else {
+            peer = null;
+            scroll = 0;
+            input.setValue("");
+        }
+    }
+
+    @Override
+    protected void content(GuiGraphics g, int mx, int my) {
+        input.visible = peer != null;
+        UUID me = minecraft.player.getUUID();
+        if (peer == null) {
+            List<UUID> people = ClientState.data.names().entrySet().stream()
+                    .filter(e -> !e.getKey().equals(me))
+                    .sorted(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER))
+                    .map(Map.Entry::getKey).toList();
+            if (people.isEmpty()) g.drawCenteredString(font, "Других игроков пока нет", left + W / 2, top + 50, 0x888888);
+            scroll = Math.max(0, Math.min(scroll, people.size() - 1));
+            int y = top + 22;
+            for (int i = scroll; i < people.size() && y < top + H - 18; i++, y += 18) {
+                UUID id = people.get(i);
+                button(g, mx, my, left + 4, y, W - 8, 16, ClientState.name(id), () -> {
+                    peer = id;
+                    scroll = 0;
+                    setFocused(input);
+                });
+            }
+            return;
+        }
+
+        g.drawCenteredString(font, ClientState.name(peer), left + W / 2, top + 22, 0xFFD866);
+        List<Net.MsgView> chat = ClientState.data.messages().stream()
+                .filter(m -> (m.from().equals(me) && m.to().equals(peer)) || (m.from().equals(peer) && m.to().equals(me)))
+                .toList();
+        scroll = Math.max(0, Math.min(scroll, chat.size() - 1));
+        int bottom = top + H - 24;
+        for (int i = chat.size() - 1 - scroll; i >= 0; i--) {
+            Net.MsgView m = chat.get(i);
+            boolean mine = m.from().equals(me);
+            List<FormattedCharSequence> lines = font.split(Component.literal(m.text()), 130);
+            int height = lines.size() * 10 + 4;
+            int y = bottom - height;
+            if (y < top + 33) break;
+            int w = lines.stream().mapToInt(font::width).max().orElse(0) + 6;
+            int x = mine ? left + W - 4 - w : left + 4;
+            g.fill(x, y, x + w, bottom, mine ? 0xFF3D6B4F : 0xFF3A4152);
+            for (int j = 0; j < lines.size(); j++) g.drawString(font, lines.get(j), x + 3, y + 3 + j * 10, 0xFFFFFF);
+            bottom = y - 3;
+        }
+        button(g, mx, my, left + W - 37, top + H - 20, 34, 16, "OK", this::sendMessage);
+    }
+
+    private void sendMessage() {
+        if (peer == null || input.getValue().isBlank()) return;
+        Net.send(Net.MESSAGE, 0, peer, input.getValue());
+        input.setValue("");
+        scroll = 0;
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int mods) {
+        if ((key == 257 || key == 335) && peer != null) {
+            sendMessage();
+            return true;
+        }
+        return super.keyPressed(key, scan, mods);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double delta) {
+        // в чате колёсико вверх листает к старым сообщениям
+        scroll += (int) Math.signum(delta) * (peer == null ? -1 : 1);
+        return true;
+    }
+}
