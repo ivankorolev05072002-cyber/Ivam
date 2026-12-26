@@ -1,6 +1,9 @@
 package com.craftphone;
 
+import com.craftphone.client.ClientHooks;
 import com.craftphone.client.ClientState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -17,7 +20,11 @@ import java.util.*;
 import java.util.function.Supplier;
 
 public class Net {
-    public static final int OPEN = 0, POST = 1, LIKE = 2, DELETE = 3, FOLLOW = 4, MESSAGE = 5, PHOTO = 6, PHOTO_GET = 7;
+    public static final int OPEN = 0, POST = 1, LIKE = 2, DELETE = 3, FOLLOW = 4, MESSAGE = 5, PHOTO = 6, PHOTO_GET = 7,
+            VOICE_START = 8, VOICE_SEND = 9, VOICE_GET = 10, FLASH = 11,
+            SET_PIN = 12, TRANSFER = 13, TOP_UP = 14, FREEZE = 15, DELETE_ACCOUNT = 16;
+    /** Кто сейчас сидит за ноутбуком и за каким. */
+    private static final Map<UUID, BlockPos> LAPTOPS = new HashMap<>();
     public static final int PHOTO_W = 128, PHOTO_H = 72, PHOTO_BYTES = PHOTO_W * PHOTO_H * 2; // RGB565
     public static final int MAX_CAPTION = 50;
     private static final byte[] NO_PHOTO = new byte[0];
@@ -26,7 +33,7 @@ public class Net {
     private static final Map<UUID, Long> LAST_SEND = new HashMap<>();
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-            new ResourceLocation(CraftPhone.ID, "main"), () -> "2", "2"::equals, "2"::equals);
+            new ResourceLocation(CraftPhone.ID, "main"), () -> "6", "6"::equals, "6"::equals);
 
     public static void register() {
         CHANNEL.registerMessage(0, Action.class, Action::write, Action::read, Net::handleAction,
@@ -35,14 +42,17 @@ public class Net {
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(2, Photo.class, Photo::write, Photo::read, Net::handlePhoto,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        VoiceNet.register(CHANNEL);
+        CHANNEL.registerMessage(6, OpenLaptop.class, OpenLaptop::write, OpenLaptop::read, Net::handleOpenLaptop,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
     public static void send(int type, int postId, UUID target, String text) {
-        CHANNEL.sendToServer(new Action(type, postId, target == null ? NOBODY : target, text, NO_PHOTO));
+        CHANNEL.sendToServer(new Action(type, postId, target == null ? NOBODY : target, text, NO_PHOTO, ClientState.laptop));
     }
 
     public static void sendPhoto(String caption, byte[] photo) {
-        CHANNEL.sendToServer(new Action(PHOTO, 0, NOBODY, caption, photo));
+        CHANNEL.sendToServer(new Action(PHOTO, 0, NOBODY, caption, photo, ClientState.laptop));
     }
 
     public record Photo(int postId, byte[] data) {
@@ -61,24 +71,29 @@ public class Net {
         ctx.get().setPacketHandled(true);
     }
 
-    public record Action(int type, int postId, UUID target, String text, byte[] photo) {
+    public record Action(int type, int postId, UUID target, String text, byte[] photo, BlockPos laptop) {
         void write(FriendlyByteBuf b) {
             b.writeVarInt(type);
             b.writeVarInt(postId);
             b.writeUUID(target);
             b.writeUtf(text, MAX_TEXT);
             b.writeByteArray(photo);
+            b.writeBoolean(laptop != null);
+            if (laptop != null) b.writeBlockPos(laptop);
         }
         static Action read(FriendlyByteBuf b) {
-            return new Action(b.readVarInt(), b.readVarInt(), b.readUUID(), b.readUtf(MAX_TEXT), b.readByteArray(PHOTO_BYTES));
+            return new Action(b.readVarInt(), b.readVarInt(), b.readUUID(), b.readUtf(MAX_TEXT), b.readByteArray(PHOTO_BYTES),
+                    b.readBoolean() ? b.readBlockPos() : null);
         }
     }
 
     public record PostView(int id, UUID author, String text, int likes, boolean liked, boolean photo) {}
-    public record MsgView(UUID from, UUID to, String text) {}
+    public record MsgView(UUID from, UUID to, String text, int voiceId, int seconds) {}
 
     public record Sync(List<PostView> posts, List<MsgView> messages, Set<UUID> follows,
-                       Map<UUID, String> names, boolean admin) {
+                       Map<UUID, String> names, UUID me,
+                       long balance, boolean frozen, boolean hasPin, List<String> history,
+                       boolean admin, Set<UUID> frozenAccounts, Map<UUID, Long> balances) {
         void write(FriendlyByteBuf b) {
             b.writeCollection(posts, (o, p) -> {
                 o.writeVarInt(p.id());
@@ -92,18 +107,37 @@ public class Net {
                 o.writeUUID(m.from());
                 o.writeUUID(m.to());
                 o.writeUtf(m.text());
+                o.writeVarInt(m.voiceId());
+                o.writeVarInt(m.seconds());
             });
             b.writeCollection(follows, (o, id) -> o.writeUUID(id));
             b.writeMap(names, (o, id) -> o.writeUUID(id), (o, s) -> o.writeUtf(s));
+            b.writeUUID(me);
+            b.writeLong(balance);
+            b.writeBoolean(frozen);
+            b.writeBoolean(hasPin);
+            b.writeCollection(history, (o, s) -> o.writeUtf(s));
             b.writeBoolean(admin);
+            b.writeCollection(frozenAccounts, (o, id) -> o.writeUUID(id));
+            b.writeMap(balances, (o, id) -> o.writeUUID(id), (o, v) -> o.writeLong(v));
         }
         static Sync read(FriendlyByteBuf b) {
             List<PostView> posts = b.readList(i -> new PostView(
                     i.readVarInt(), i.readUUID(), i.readUtf(), i.readVarInt(), i.readBoolean(), i.readBoolean()));
-            List<MsgView> messages = b.readList(i -> new MsgView(i.readUUID(), i.readUUID(), i.readUtf()));
+            List<MsgView> messages = b.readList(i -> new MsgView(
+                    i.readUUID(), i.readUUID(), i.readUtf(), i.readVarInt(), i.readVarInt()));
             Set<UUID> follows = new HashSet<>(b.readList(i -> i.readUUID()));
             Map<UUID, String> names = b.readMap(i -> i.readUUID(), i -> i.readUtf());
-            return new Sync(posts, messages, follows, names, b.readBoolean());
+            UUID me = b.readUUID();
+            long balance = b.readLong();
+            boolean frozen = b.readBoolean();
+            boolean hasPin = b.readBoolean();
+            List<String> history = b.readList(i -> i.readUtf());
+            boolean admin = b.readBoolean();
+            Set<UUID> frozenAccounts = new HashSet<>(b.readList(i -> i.readUUID()));
+            return new Sync(posts, messages, follows, names, me, balance, frozen, hasPin, history,
+                    admin, frozenAccounts,
+                    b.readMap(i -> i.readUUID(), i -> i.readLong()));
         }
     }
 
@@ -116,11 +150,46 @@ public class Net {
     private static void handleAction(Action a, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             ServerPlayer player = ctx.get().getSender();
-            // сервер не доверяет клиенту: без телефона в инвентаре ничего не делаем
-            if (player == null || !CraftPhone.hasPhone(player)) return;
+            if (player == null) return;
+            if (a.type() == FLASH) { // только при открытом Дата-центре
+                if (player.containerMenu instanceof DataCenterMenu menu && menu.stillValid(player)) {
+                    menu.flash(player, a.text());
+                }
+                return;
+            }
+            if (a.laptop() == null) LAPTOPS.remove(player.getUUID());
+            else LAPTOPS.put(player.getUUID(), a.laptop());
             apply(player, a);
         });
         ctx.get().setPacketHandled(true);
+    }
+
+    public record OpenLaptop(BlockPos pos) {
+        void write(FriendlyByteBuf b) { b.writeBlockPos(pos); }
+        static OpenLaptop read(FriendlyByteBuf b) { return new OpenLaptop(b.readBlockPos()); }
+    }
+
+    static void openLaptop(ServerPlayer player, BlockPos pos) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new OpenLaptop(pos));
+    }
+
+    private static void handleOpenLaptop(OpenLaptop msg, Supplier<NetworkEvent.Context> ctx) {
+        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                () -> () -> ClientHooks.openLaptop(msg.pos())));
+        ctx.get().setPacketHandled(true);
+    }
+
+    /** Аккаунт ноутбука, если игрок стоит рядом с ним, иначе null. */
+    private static UUID laptopAccount(ServerPlayer player, PhoneData data, BlockPos pos) {
+        if (pos == null || !player.level().isLoaded(pos)
+                || player.distanceToSqr(Vec3.atCenterOf(pos)) > 64) return null;
+        return player.level().getBlockEntity(pos) instanceof LaptopBlockEntity laptop
+                && laptop.account != null && data.accounts.containsKey(laptop.account) ? laptop.account : null;
+    }
+
+    /** Банк и права админа работают только с ноутбука. */
+    private static boolean adminOnLaptop(ServerPlayer player, PhoneData data, UUID me) {
+        return me.equals(laptopAccount(player, data, LAPTOPS.get(player.getUUID()))) && data.isAdmin(player, me);
     }
 
     private static boolean tooFast(UUID id) {
@@ -130,8 +199,42 @@ public class Net {
         return false;
     }
 
+    /** Уведомляет всех, у кого с собой телефон этого аккаунта. */
+    private static void notify(ServerPlayer from, PhoneData data, UUID account, String text) {
+        for (ServerPlayer p : from.server.getPlayerList().getPlayers()) {
+            if (data.carries(p, account)) p.displayClientMessage(Component.literal(text), true);
+        }
+    }
+
+    private static void tell(ServerPlayer player, String text) {
+        player.displayClientMessage(Component.literal(text), false);
+    }
+
+    private static void transfer(ServerPlayer player, PhoneData data, UUID me, UUID to, int amount, String pin) {
+        if (to.equals(me) || !data.accounts.containsKey(to) || amount <= 0 || amount > Wallet.MAX_AMOUNT) return;
+        Wallet from = data.wallet(me);
+        String error = from.checkPin(pin);
+        if (error == null && from.frozen) error = "Счёт заморожен";
+        if (error == null && from.balance < amount) error = "Не хватает денег";
+        if (error != null) {
+            tell(player, error);
+            return;
+        }
+        Wallet target = data.wallet(to);
+        from.balance -= amount;
+        target.balance += amount;
+        from.log("-" + amount + " для " + data.accounts.get(to).name());
+        target.log("+" + amount + " от " + data.accounts.get(me).name());
+        tell(player, "Переведено: " + amount);
+        notify(player, data, to, "Перевод " + amount + " от " + data.accounts.get(me).name());
+    }
+
     private static void apply(ServerPlayer player, Action a) {
         PhoneData data = PhoneData.get(player.server);
+        // сервер не доверяет клиенту: без прошитого телефона ничего не делаем
+        UUID me = a.laptop() != null ? laptopAccount(player, data, a.laptop()) : data.activeAccount(player);
+        if (me == null) return;
+
         if (a.type() == PHOTO_GET) { // фото отправляются по одному, только когда их смотрят
             PhoneData.Post p = data.find(a.postId());
             if (p != null && p.photo.length == PHOTO_BYTES) {
@@ -139,23 +242,28 @@ public class Net {
             }
             return;
         }
-        UUID me = player.getUUID();
-        String myName = player.getGameProfile().getName();
-        data.names.put(me, myName);
+        if (a.type() == VOICE_START) {
+            VoiceNet.startRecording(player);
+            return;
+        }
+        if (a.type() == VOICE_GET) {
+            VoiceNet.sendClip(player, me, data, a.postId());
+            return;
+        }
+
+        String myName = data.accounts.get(me).name();
         String text = a.text().trim();
 
         switch (a.type()) {
             case POST, PHOTO -> {
                 boolean isPhoto = a.type() == PHOTO;
                 if (isPhoto ? a.photo().length != PHOTO_BYTES : text.isEmpty()) break;
-                if (tooFast(me)) break;
+                if (tooFast(player.getUUID())) break;
                 if (isPhoto && text.length() > MAX_CAPTION) text = text.substring(0, MAX_CAPTION);
                 data.addPost(me, text, isPhoto ? a.photo() : NO_PHOTO);
-                for (ServerPlayer other : player.server.getPlayerList().getPlayers()) {
-                    if (data.follows.getOrDefault(other.getUUID(), Set.of()).contains(me) && CraftPhone.hasPhone(other)) {
-                        other.displayClientMessage(Component.literal("Новый пост от " + myName), true);
-                    }
-                }
+                data.follows.forEach((who, list) -> {
+                    if (list.contains(me)) notify(player, data, who, "Новый пост от " + myName);
+                });
             }
             case LIKE -> {
                 PhoneData.Post p = data.find(a.postId());
@@ -163,39 +271,70 @@ public class Net {
             }
             case DELETE -> {
                 PhoneData.Post p = data.find(a.postId());
-                if (p != null && p.author.equals(me)) data.posts.remove(p);
+                if (p != null && (p.author.equals(me) || adminOnLaptop(player, data, me))) data.posts.remove(p);
             }
             case FOLLOW -> {
-                if (a.target().equals(me) || !data.names.containsKey(a.target())) break;
+                if (a.target().equals(me) || !data.accounts.containsKey(a.target())) break;
                 Set<UUID> set = data.follows.computeIfAbsent(me, k -> new HashSet<>());
                 if (!set.remove(a.target())) set.add(a.target());
             }
             case MESSAGE -> {
-                if (text.isEmpty() || !data.names.containsKey(a.target()) || tooFast(me)) break;
+                if (text.isEmpty() || !data.accounts.containsKey(a.target()) || tooFast(player.getUUID())) break;
                 data.addMessage(me, a.target(), text);
-                ServerPlayer to = player.server.getPlayerList().getPlayer(a.target());
-                if (to != null && CraftPhone.hasPhone(to)) {
-                    to.displayClientMessage(Component.literal("Новое сообщение от " + myName), true);
+                notify(player, data, a.target(), "Новое сообщение от " + myName);
+            }
+            case VOICE_SEND -> {
+                byte[] voice = VoiceNet.finishRecording(player);
+                if (voice == null || !data.accounts.containsKey(a.target())) break;
+                data.addVoice(me, a.target(), voice);
+                notify(player, data, a.target(), "Голосовое сообщение от " + myName);
+            }
+            case SET_PIN -> {
+                // задать или сменить PIN может только сам хозяин аккаунта
+                if (!data.accounts.get(me).owner().equals(player.getUUID())) tell(player, "Это не твой аккаунт");
+                else if (!text.matches("[0-9]{4}")) tell(player, "PIN: 4 цифры");
+                else {
+                    data.wallet(me).pin = text;
+                    tell(player, "PIN сохранён");
                 }
+            }
+            case TRANSFER -> transfer(player, data, me, a.target(), a.postId(), text);
+            case TOP_UP -> {
+                if (!adminOnLaptop(player, data, me) || !data.accounts.containsKey(a.target())
+                        || a.postId() <= 0 || a.postId() > Wallet.MAX_AMOUNT) break;
+                Wallet w = data.wallet(a.target());
+                w.balance += a.postId();
+                w.log("+" + a.postId() + " от дата-центра");
+                notify(player, data, a.target(), "Счёт пополнен на " + a.postId());
+            }
+            case FREEZE -> {
+                if (!adminOnLaptop(player, data, me) || !data.accounts.containsKey(a.target()) || a.target().equals(me)) break;
+                Wallet w = data.wallet(a.target());
+                w.frozen = !w.frozen;
+                w.log(w.frozen ? "Счёт заморожен" : "Счёт разморожен");
+                notify(player, data, a.target(), w.frozen ? "Твой счёт заморожен" : "Твой счёт разморожен");
+            }
+            case DELETE_ACCOUNT -> {
+                if (!adminOnLaptop(player, data, me) || !data.accounts.containsKey(a.target()) || a.target().equals(me)) break;
+                data.deleteAccount(a.target());
+                tell(player, "Аккаунт удалён");
             }
             default -> { }
         }
         data.setDirty();
 
-        for (ServerPlayer p : player.server.getPlayerList().getPlayers()) {
-            data.names.put(p.getUUID(), p.getGameProfile().getName());
-        }
         if (a.type() == OPEN) {
-            sync(player, data);
+            sync(player, me, data);
         } else {
             for (ServerPlayer p : player.server.getPlayerList().getPlayers()) {
-                if (CraftPhone.hasPhone(p)) sync(p, data);
+                UUID account = laptopAccount(p, data, LAPTOPS.get(p.getUUID()));
+                if (account == null) account = data.activeAccount(p);
+                if (account != null) sync(p, account, data);
             }
         }
     }
 
-    private static void sync(ServerPlayer player, PhoneData data) {
-        UUID me = player.getUUID();
+    private static void sync(ServerPlayer player, UUID me, PhoneData data) {
         List<PostView> posts = new ArrayList<>();
         for (PhoneData.Post p : data.posts) {
             posts.add(new PostView(p.id, p.author, p.text, p.likes.size(), p.likes.contains(me), p.photo.length > 0));
@@ -203,10 +342,23 @@ public class Net {
         List<MsgView> messages = new ArrayList<>();
         for (int i = data.messages.size() - 1; i >= 0 && messages.size() < 200; i--) {
             PhoneData.Msg m = data.messages.get(i);
-            if (m.from().equals(me) || m.to().equals(me)) messages.add(0, new MsgView(m.from(), m.to(), m.text()));
+            if (m.from().equals(me) || m.to().equals(me)) {
+                messages.add(0, new MsgView(m.from(), m.to(), m.text(), m.voiceId(), VoiceNet.seconds(m.voice())));
+            }
         }
-        Sync msg = new Sync(posts, messages, data.follows.getOrDefault(me, Set.of()),
-                data.names, player.hasPermissions(2));
+        Wallet w = data.wallet(me);
+        boolean admin = adminOnLaptop(player, data, me);
+        Set<UUID> frozen = new HashSet<>();
+        Map<UUID, Long> balances = new HashMap<>();
+        if (admin) {
+            for (UUID id : data.accounts.keySet()) {
+                Wallet other = data.wallet(id);
+                balances.put(id, other.balance);
+                if (other.frozen) frozen.add(id);
+            }
+        }
+        Sync msg = new Sync(posts, messages, data.follows.getOrDefault(me, Set.of()), data.names(), me,
+                w.balance, w.frozen, !w.pin.isEmpty(), List.copyOf(w.history), admin, frozen, balances);
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), msg);
     }
 }

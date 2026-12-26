@@ -9,13 +9,19 @@ import java.util.List;
 
 /** Корпус телефона и простые кнопки. От него наследуются все приложения. */
 public abstract class PhoneScreen extends Screen {
-    protected static final int W = 176, H = 230;
+    protected final int W, H; // размер экрана: у ноутбука будет шире
     protected int left, top;
     private final List<Hit> hits = new ArrayList<>();
 
     private record Hit(int x, int y, int w, int h, Runnable left, Runnable right) {}
 
-    protected PhoneScreen(String title) { super(Component.literal(title)); }
+    protected PhoneScreen(String title) { this(title, ClientState.laptop == null ? 176 : 300, 230); }
+
+    protected PhoneScreen(String title, int width, int height) {
+        super(Component.literal(title));
+        W = width;
+        H = height;
+    }
 
     @Override
     protected void init() {

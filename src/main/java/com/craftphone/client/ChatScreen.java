@@ -21,7 +21,7 @@ public class ChatScreen extends PhoneScreen {
     protected void init() {
         super.init();
         String draft = input == null ? "" : input.getValue();
-        input = new EditBox(font, left + 4, top + H - 20, W - 44, 16, Component.literal("Сообщение"));
+        input = new EditBox(font, left + 4, top + H - 20, W - 76, 16, Component.literal("Сообщение"));
         input.setMaxLength(Net.MAX_TEXT);
         input.setValue(draft);
         addRenderableWidget(input);
@@ -35,6 +35,7 @@ public class ChatScreen extends PhoneScreen {
         if (peer == null) {
             super.back();
         } else {
+            Voice.cancelMessage();
             peer = null;
             scroll = 0;
             input.setValue("");
@@ -43,8 +44,8 @@ public class ChatScreen extends PhoneScreen {
 
     @Override
     protected void content(GuiGraphics g, int mx, int my) {
-        input.visible = peer != null;
-        UUID me = minecraft.player.getUUID();
+        input.visible = peer != null && !Voice.recording();
+        UUID me = ClientState.data.me();
         if (peer == null) {
             List<UUID> people = ClientState.data.names().entrySet().stream()
                     .filter(e -> !e.getKey().equals(me))
@@ -73,17 +74,29 @@ public class ChatScreen extends PhoneScreen {
         for (int i = chat.size() - 1 - scroll; i >= 0; i--) {
             Net.MsgView m = chat.get(i);
             boolean mine = m.from().equals(me);
-            List<FormattedCharSequence> lines = font.split(Component.literal(m.text()), 130);
+            List<FormattedCharSequence> lines = font.split(Component.literal(
+                    m.voiceId() == 0 ? m.text() : "▶ Голосовое, " + m.seconds() + " с"), W - 46);
             int height = lines.size() * 10 + 4;
             int y = bottom - height;
             if (y < top + 33) break;
             int w = lines.stream().mapToInt(font::width).max().orElse(0) + 6;
             int x = mine ? left + W - 4 - w : left + 4;
             g.fill(x, y, x + w, bottom, mine ? 0xFF3D6B4F : 0xFF3A4152);
+            if (m.voiceId() != 0) {
+                hit(x, y, w, height, () -> Net.send(Net.VOICE_GET, m.voiceId(), null, ""), null);
+            }
             for (int j = 0; j < lines.size(); j++) g.drawString(font, lines.get(j), x + 3, y + 3 + j * 10, 0xFFFFFF);
             bottom = y - 3;
         }
-        button(g, mx, my, left + W - 37, top + H - 20, 34, 16, "OK", this::sendMessage);
+        int by = top + H - 20;
+        if (Voice.recording()) {
+            g.drawString(font, "● " + Voice.recordedSeconds() + "/10 с", left + 6, by + 4, 0xFF6666);
+            button(g, mx, my, left + 62, by, 52, 16, "Отмена", Voice::cancelMessage);
+            button(g, mx, my, left + 118, by, 54, 16, "Отпр.", Voice::sendMessage);
+        } else {
+            button(g, mx, my, left + W - 69, by, 24, 16, "OK", this::sendMessage);
+            button(g, mx, my, left + W - 42, by, 39, 16, "Голос", () -> Voice.startMessage(peer));
+        }
     }
 
     private void sendMessage() {

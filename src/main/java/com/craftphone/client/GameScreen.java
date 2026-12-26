@@ -7,7 +7,7 @@ import net.minecraft.client.gui.GuiGraphics;
 public abstract class GameScreen extends PhoneScreen {
     private boolean shared;
 
-    protected GameScreen(String title) { super(title); }
+    protected GameScreen(String title) { super(title, 176, 230); }
 
     protected abstract void restart();
 

@@ -4,12 +4,16 @@ import com.craftphone.Net;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.*;
 
 public class ClientState {
-    public static Net.Sync data = new Net.Sync(List.of(), List.of(), Set.of(), Map.of(), false);
+    static final Net.Sync EMPTY = new Net.Sync(List.of(), List.of(), Set.of(), Map.of(), new UUID(0, 0),
+            0, false, false, List.of(), false, Set.of(), Map.of());
+    public static Net.Sync data = EMPTY;
+    public static BlockPos laptop; // null, если открыт телефон
 
     public static void accept(Net.Sync sync) { data = sync; }
 
@@ -46,7 +50,8 @@ public class ClientState {
         PHOTOS.values().forEach(Minecraft.getInstance().getTextureManager()::release);
         PHOTOS.clear();
         REQUESTED.clear();
-        data = new Net.Sync(List.of(), List.of(), Set.of(), Map.of(), false);
+        data = EMPTY;
+        laptop = null;
     }
 
     public static String name(UUID id) { return data.names().getOrDefault(id, "???"); }

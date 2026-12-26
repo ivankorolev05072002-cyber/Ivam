@@ -20,7 +20,7 @@ public class FeedScreen extends PhoneScreen {
 
     public FeedScreen() { super("Крафтграм"); }
 
-    private UUID me() { return minecraft.player.getUUID(); }
+    private UUID me() { return ClientState.data.me(); }
 
     @Override
     protected void init() {
@@ -90,7 +90,7 @@ public class FeedScreen extends PhoneScreen {
             }
             button(g, mx, my, left + 6, ty, 40, 12, (p.liked() ? "♥ " : "♡ ") + p.likes(),
                     () -> Net.send(Net.LIKE, p.id(), null, ""));
-            if (p.author().equals(me())) {
+            if (p.author().equals(me()) || ClientState.data.admin()) {
                 button(g, mx, my, left + W - 50, ty, 44, 12, "Удал.", () -> Net.send(Net.DELETE, p.id(), null, ""));
             }
             y += height;

@@ -4,6 +4,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.*;
@@ -12,6 +14,7 @@ import java.util.*;
 public class PhoneData extends SavedData {
     public static final int MAX_POSTS = 100;
     public static final int MAX_MESSAGES = 1000;
+    public static final int MAX_VOICE_MESSAGES = 50; // чтобы мир не разрастался
 
     public static class Post {
         public final int id;
@@ -27,13 +30,40 @@ public class PhoneData extends SavedData {
         }
     }
 
-    public record Msg(UUID from, UUID to, String text) {}
+    public record Msg(UUID from, UUID to, String text, int voiceId, byte[] voice) {}
 
     public final List<Post> posts = new ArrayList<>();       // новые в начале
     public final List<Msg> messages = new ArrayList<>();     // новые в конце
     public final Map<UUID, Set<UUID>> follows = new HashMap<>();
-    public final Map<UUID, String> names = new HashMap<>();
+    public record Account(String name, UUID owner) {}
+    public final Map<UUID, Account> accounts = new HashMap<>();
     private int nextId = 1;
+    public static final String ADMIN_NAME = "Kontibia";
+    public UUID adminPlayer; // игрок, первым поставивший дата-центр
+    public final Map<UUID, Wallet> wallets = new HashMap<>();
+
+    public Wallet wallet(UUID account) {
+        return wallets.computeIfAbsent(account, k -> new Wallet());
+    }
+
+    /** Удаляет аккаунт вместе с постами, сообщениями, подписками и кошельком. */
+    public void deleteAccount(UUID id) {
+        accounts.remove(id);
+        wallets.remove(id);
+        posts.removeIf(p -> p.author.equals(id));
+        posts.forEach(p -> p.likes.remove(id));
+        messages.removeIf(m -> m.from().equals(id) || m.to().equals(id));
+        follows.remove(id);
+        follows.values().forEach(set -> set.remove(id));
+        setDirty();
+    }
+
+    /** Права админа: аккаунт Kontibia в руках самого владельца сети. */
+    public boolean isAdmin(ServerPlayer player, UUID account) {
+        Account a = accounts.get(account);
+        return a != null && a.name().equalsIgnoreCase(ADMIN_NAME)
+                && a.owner().equals(player.getUUID()) && player.getUUID().equals(adminPlayer);
+    }
 
     public static PhoneData get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(PhoneData::load, PhoneData::new, "craftphone");
@@ -45,8 +75,58 @@ public class PhoneData extends SavedData {
     }
 
     public void addMessage(UUID from, UUID to, String text) {
-        messages.add(new Msg(from, to, text));
+        add(new Msg(from, to, text, 0, new byte[0]));
+    }
+
+    public void addVoice(UUID from, UUID to, byte[] voice) {
+        add(new Msg(from, to, "", nextId++, voice));
+        long count = messages.stream().filter(m -> m.voiceId() != 0).count();
+        for (int i = 0; count > MAX_VOICE_MESSAGES; i++) {
+            if (messages.get(i).voiceId() != 0) {
+                messages.remove(i--);
+                count--;
+            }
+        }
+    }
+
+    private void add(Msg msg) {
+        messages.add(msg);
         while (messages.size() > MAX_MESSAGES) messages.remove(0);
+    }
+
+    public Map<UUID, String> names() {
+        Map<UUID, String> names = new HashMap<>();
+        accounts.forEach((id, account) -> names.put(id, account.name()));
+        return names;
+    }
+
+    public UUID findAccount(String name) {
+        for (Map.Entry<UUID, Account> e : accounts.entrySet()) {
+            if (e.getValue().name().equalsIgnoreCase(name)) return e.getKey();
+        }
+        return null;
+    }
+
+    private UUID accountIn(ItemStack stack) {
+        UUID id = PhoneItem.account(stack);
+        return id != null && accounts.containsKey(id) ? id : null;
+    }
+
+    /** Аккаунт телефона в руке, а если руки пустые, то первого прошитого в инвентаре. */
+    public UUID activeAccount(ServerPlayer player) {
+        UUID id = accountIn(player.getMainHandItem());
+        if (id == null) id = accountIn(player.getOffhandItem());
+        for (int i = 0; id == null && i < player.getInventory().getContainerSize(); i++) {
+            id = accountIn(player.getInventory().getItem(i));
+        }
+        return id;
+    }
+
+    public boolean carries(ServerPlayer player, UUID account) {
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            if (account.equals(PhoneItem.account(player.getInventory().getItem(i)))) return true;
+        }
+        return false;
     }
 
     public Post find(int id) {
@@ -90,6 +170,8 @@ public class PhoneData extends SavedData {
             t.putUUID("from", msg.from());
             t.putUUID("to", msg.to());
             t.putString("text", msg.text());
+            t.putInt("voiceId", msg.voiceId());
+            t.putByteArray("voice", msg.voice());
             m.add(t);
         }
         tag.put("messages", m);
@@ -101,9 +183,19 @@ public class PhoneData extends SavedData {
             f.add(t);
         });
         tag.put("follows", f);
-        CompoundTag n = new CompoundTag();
-        names.forEach((id, name) -> n.putString(id.toString(), name));
-        tag.put("names", n);
+        ListTag a = new ListTag();
+        accounts.forEach((id, account) -> {
+            CompoundTag t = new CompoundTag();
+            t.putUUID("id", id);
+            t.putString("name", account.name());
+            t.putUUID("owner", account.owner());
+            a.add(t);
+        });
+        tag.put("accounts", a);
+        if (adminPlayer != null) tag.putUUID("admin", adminPlayer);
+        CompoundTag w = new CompoundTag();
+        wallets.forEach((id, wallet) -> w.put(id.toString(), wallet.save()));
+        tag.put("wallets", w);
         return tag;
     }
 
@@ -120,15 +212,28 @@ public class PhoneData extends SavedData {
         ListTag m = tag.getList("messages", Tag.TAG_COMPOUND);
         for (int i = 0; i < m.size(); i++) {
             CompoundTag t = m.getCompound(i);
-            d.messages.add(new Msg(t.getUUID("from"), t.getUUID("to"), t.getString("text")));
+            d.messages.add(new Msg(t.getUUID("from"), t.getUUID("to"), t.getString("text"),
+                    t.getInt("voiceId"), t.getByteArray("voice")));
         }
         ListTag f = tag.getList("follows", Tag.TAG_COMPOUND);
         for (int i = 0; i < f.size(); i++) {
             CompoundTag t = f.getCompound(i);
             d.follows.put(t.getUUID("id"), uuids(t.getList("list", Tag.TAG_COMPOUND)));
         }
+        ListTag a = tag.getList("accounts", Tag.TAG_COMPOUND);
+        for (int i = 0; i < a.size(); i++) {
+            CompoundTag t = a.getCompound(i);
+            d.accounts.put(t.getUUID("id"), new Account(t.getString("name"), t.getUUID("owner")));
+        }
+        if (tag.hasUUID("admin")) d.adminPlayer = tag.getUUID("admin");
+        CompoundTag w = tag.getCompound("wallets");
+        for (String key : w.getAllKeys()) d.wallets.put(UUID.fromString(key), Wallet.load(w.getCompound(key)));
+        // мир из старой версии: ник становится аккаунтом, и его можно прошить в телефон
         CompoundTag n = tag.getCompound("names");
-        for (String key : n.getAllKeys()) d.names.put(UUID.fromString(key), n.getString(key));
+        for (String key : n.getAllKeys()) {
+            UUID id = UUID.fromString(key);
+            d.accounts.put(id, new Account(n.getString(key), id));
+        }
         return d;
     }
 }

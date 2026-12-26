@@ -1,0 +1,80 @@
+package com.craftphone.client;
+
+import com.craftphone.VoiceNet;
+
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.SourceDataLine;
+import java.util.*;
+
+/** Смешивает всех говорящих и играет в отдельном потоке, чтобы не тормозить игру. */
+class Speaker {
+    static final UUID CLIP = new UUID(0, 0); // очередь голосового сообщения
+    private static final Map<UUID, Deque<short[]>> QUEUES = new HashMap<>();
+    private static final Set<UUID> PLAYING = new HashSet<>();
+    private static Thread thread;
+
+    static synchronized void push(UUID who, short[] frame) {
+        Deque<short[]> queue = QUEUES.computeIfAbsent(who, k -> new ArrayDeque<>());
+        queue.add(frame);
+        if (!who.equals(CLIP) && queue.size() > 15) queue.poll(); // не копим задержку
+        if (thread == null || !thread.isAlive()) {
+            thread = new Thread(Speaker::run, "CraftPhone voice");
+            thread.setDaemon(true);
+            thread.start();
+        }
+    }
+
+    static synchronized void stop(UUID who) {
+        QUEUES.remove(who);
+        PLAYING.remove(who);
+    }
+
+    static synchronized void clear() {
+        QUEUES.clear();
+        PLAYING.clear();
+    }
+
+    private static synchronized int[] mix() {
+        int[] sum = null;
+        Iterator<Map.Entry<UUID, Deque<short[]>>> it = QUEUES.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<UUID, Deque<short[]>> e = it.next();
+            if (!PLAYING.contains(e.getKey())) {
+                if (e.getValue().size() < 3) continue; // небольшой запас против заиканий
+                PLAYING.add(e.getKey());
+            }
+            short[] frame = e.getValue().poll();
+            if (frame == null) {
+                PLAYING.remove(e.getKey());
+                it.remove();
+                continue;
+            }
+            if (sum == null) sum = new int[VoiceNet.SAMPLES];
+            for (int i = 0; i < sum.length; i++) sum[i] += frame[i];
+        }
+        return sum;
+    }
+
+    private static void run() {
+        try (SourceDataLine line = AudioSystem.getSourceDataLine(Voice.FORMAT)) {
+            line.open(Voice.FORMAT, VoiceNet.SAMPLES * 2 * 4);
+            line.start();
+            byte[] out = new byte[VoiceNet.SAMPLES * 2];
+            while (true) {
+                int[] sum = mix();
+                if (sum == null) {
+                    Thread.sleep(10);
+                    continue;
+                }
+                for (int i = 0; i < sum.length; i++) {
+                    int v = Math.max(-32768, Math.min(32767, sum[i]));
+                    out[i * 2] = (byte) v;
+                    out[i * 2 + 1] = (byte) (v >> 8);
+                }
+                line.write(out, 0, out.length);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+}
