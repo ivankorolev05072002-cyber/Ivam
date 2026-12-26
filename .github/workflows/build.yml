@@ -17,4 +17,3 @@ jobs:
         with:
           name: craftphone-jar
           path: build/libs/*.jar
-21:22
