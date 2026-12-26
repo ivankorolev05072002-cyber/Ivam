@@ -18,7 +18,7 @@ public class FeedScreen extends PhoneScreen {
     private int scroll;
     private EditBox input;
 
-    public FeedScreen() { super("Крафтграм"); }
+    public FeedScreen() { super("Inet"); }
 
     private UUID me() { return ClientState.data.me(); }
 
@@ -71,8 +71,9 @@ public class FeedScreen extends PhoneScreen {
             int height = 28 + lines.size() * 10 + (p.photo() ? Net.PHOTO_H + 2 : 0);
             if (y + height > top + H - 23) break;
             g.fill(left + 3, y, left + W - 3, y + height - 2, 0xFF2A3142);
-            g.drawString(font, ClientState.name(p.author()), left + 6, y + 3, 0xFFD866);
-            hit(left + 6, y + 2, font.width(ClientState.name(p.author())), 10, () -> open(PAGE, p.author()), null);
+            avatar(g, p.author(), left + 5, y + 1, 11);
+            g.drawString(font, ClientState.name(p.author()), left + 19, y + 3, 0xFFD866);
+            hit(left + 5, y + 1, font.width(ClientState.name(p.author())) + 14, 11, () -> open(PAGE, p.author()), null);
             int ty = y + 13;
             if (p.photo()) {
                 int px = left + (W - Net.PHOTO_W) / 2;

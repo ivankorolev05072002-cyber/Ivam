@@ -42,6 +42,21 @@ public abstract class PhoneScreen extends Screen {
         super.render(g, mx, my, partial);
     }
 
+    /** Квадратный аватар из середины фото; без фото — первая буква имени. */
+    protected void avatar(GuiGraphics g, java.util.UUID id, int x, int y, int size) {
+        Integer image = ClientState.data.avatars().get(id);
+        net.minecraft.resources.ResourceLocation texture = image == null ? null : ClientState.photo(image);
+        if (texture != null) {
+            int side = com.craftphone.Net.PHOTO_H;
+            g.blit(texture, x, y, size, size, (com.craftphone.Net.PHOTO_W - side) / 2f, 0f,
+                    side, side, com.craftphone.Net.PHOTO_W, com.craftphone.Net.PHOTO_H);
+            return;
+        }
+        g.fill(x, y, x + size, y + size, 0xFF4A5570);
+        String name = ClientState.name(id);
+        g.drawCenteredString(font, name.substring(0, 1).toUpperCase(), x + size / 2, y + (size - 8) / 2, 0xFFFFFF);
+    }
+
     protected abstract void content(GuiGraphics g, int mx, int my);
 
     protected void back() { minecraft.setScreen(new HomeScreen()); }

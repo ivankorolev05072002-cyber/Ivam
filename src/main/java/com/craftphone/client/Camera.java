@@ -19,7 +19,16 @@ public class Camera {
     private static boolean active, oldHideGui;
     private static int shot; // 0 ждём клик, 1 клик был, 2 рисуется чистый кадр
 
+    /** Куда пойдёт снимок. */
+    public enum Purpose { POST, WALLPAPER, AVATAR }
+    private static Purpose purpose = Purpose.POST;
+
     public static void start() {
+        start(Purpose.POST);
+    }
+
+    public static void start(Purpose target) {
+        purpose = target;
         active = true;
         shot = 0;
         Minecraft.getInstance().setScreen(null);
@@ -66,7 +75,7 @@ public class Camera {
         } else if (event.phase == TickEvent.Phase.END && shot == 2) {
             byte[] photo = capture();
             stop();
-            Minecraft.getInstance().setScreen(new PhotoScreen(photo));
+            Minecraft.getInstance().setScreen(new PhotoScreen(photo, purpose));
         }
     }
 

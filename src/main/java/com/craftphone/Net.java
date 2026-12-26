@@ -22,7 +22,9 @@ import java.util.function.Supplier;
 public class Net {
     public static final int OPEN = 0, POST = 1, LIKE = 2, DELETE = 3, FOLLOW = 4, MESSAGE = 5, PHOTO = 6, PHOTO_GET = 7,
             VOICE_START = 8, VOICE_SEND = 9, VOICE_GET = 10, FLASH = 11,
-            SET_PIN = 12, TRANSFER = 13, TOP_UP = 14, FREEZE = 15, DELETE_ACCOUNT = 16;
+            SET_PIN = 12, TRANSFER = 13, TOP_UP = 14, FREEZE = 15, DELETE_ACCOUNT = 16,
+            SET_PATTERN = 17, SET_WALL_PHOTO = 18, SET_AVATAR = 19;
+    public static final int PATTERNS = 4;
     /** Кто сейчас сидит за ноутбуком и за каким. */
     private static final Map<UUID, BlockPos> LAPTOPS = new HashMap<>();
     public static final int PHOTO_W = 128, PHOTO_H = 72, PHOTO_BYTES = PHOTO_W * PHOTO_H * 2; // RGB565
@@ -33,7 +35,7 @@ public class Net {
     private static final Map<UUID, Long> LAST_SEND = new HashMap<>();
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-            new ResourceLocation(CraftPhone.ID, "main"), () -> "6", "6"::equals, "6"::equals);
+            new ResourceLocation(CraftPhone.ID, "main"), () -> "7", "7"::equals, "7"::equals);
 
     public static void register() {
         CHANNEL.registerMessage(0, Action.class, Action::write, Action::read, Net::handleAction,
@@ -49,6 +51,10 @@ public class Net {
 
     public static void send(int type, int postId, UUID target, String text) {
         CHANNEL.sendToServer(new Action(type, postId, target == null ? NOBODY : target, text, NO_PHOTO, ClientState.laptop));
+    }
+
+    public static void sendImage(int type, byte[] image) {
+        CHANNEL.sendToServer(new Action(type, 0, NOBODY, "", image, ClientState.laptop));
     }
 
     public static void sendPhoto(String caption, byte[] photo) {
@@ -93,7 +99,8 @@ public class Net {
     public record Sync(List<PostView> posts, List<MsgView> messages, Set<UUID> follows,
                        Map<UUID, String> names, UUID me,
                        long balance, boolean frozen, boolean hasPin, List<String> history,
-                       boolean admin, Set<UUID> frozenAccounts, Map<UUID, Long> balances) {
+                       boolean admin, Set<UUID> frozenAccounts, Map<UUID, Long> balances,
+                       Map<UUID, Integer> avatars, int pattern, int wallPhoto) {
         void write(FriendlyByteBuf b) {
             b.writeCollection(posts, (o, p) -> {
                 o.writeVarInt(p.id());
@@ -120,6 +127,9 @@ public class Net {
             b.writeBoolean(admin);
             b.writeCollection(frozenAccounts, (o, id) -> o.writeUUID(id));
             b.writeMap(balances, (o, id) -> o.writeUUID(id), (o, v) -> o.writeLong(v));
+            b.writeMap(avatars, (o, id) -> o.writeUUID(id), (o, v) -> o.writeVarInt(v));
+            b.writeVarInt(pattern);
+            b.writeVarInt(wallPhoto);
         }
         static Sync read(FriendlyByteBuf b) {
             List<PostView> posts = b.readList(i -> new PostView(
@@ -137,7 +147,8 @@ public class Net {
             Set<UUID> frozenAccounts = new HashSet<>(b.readList(i -> i.readUUID()));
             return new Sync(posts, messages, follows, names, me, balance, frozen, hasPin, history,
                     admin, frozenAccounts,
-                    b.readMap(i -> i.readUUID(), i -> i.readLong()));
+                    b.readMap(i -> i.readUUID(), i -> i.readLong()),
+                    b.readMap(i -> i.readUUID(), i -> i.readVarInt()), b.readVarInt(), b.readVarInt());
         }
     }
 
@@ -236,9 +247,9 @@ public class Net {
         if (me == null) return;
 
         if (a.type() == PHOTO_GET) { // фото отправляются по одному, только когда их смотрят
-            PhoneData.Post p = data.find(a.postId());
-            if (p != null && p.photo.length == PHOTO_BYTES) {
-                CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new Photo(p.id, p.photo));
+            byte[] image = data.image(a.postId(), me);
+            if (image != null && image.length == PHOTO_BYTES) {
+                CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new Photo(a.postId(), image));
             }
             return;
         }
@@ -319,6 +330,21 @@ public class Net {
                 data.deleteAccount(a.target());
                 tell(player, "Аккаунт удалён");
             }
+            case SET_PATTERN -> {
+                if (a.postId() < 0 || a.postId() >= PATTERNS) break;
+                data.patterns.put(me, a.postId());
+                data.wallPhotos.remove(me);
+            }
+            case SET_WALL_PHOTO -> {
+                if (a.photo().length == PHOTO_BYTES && !tooFast(player.getUUID())) {
+                    data.wallPhotos.put(me, data.newImage(a.photo()));
+                }
+            }
+            case SET_AVATAR -> {
+                if (a.photo().length == PHOTO_BYTES && !tooFast(player.getUUID())) {
+                    data.avatars.put(me, data.newImage(a.photo()));
+                }
+            }
             default -> { }
         }
         data.setDirty();
@@ -357,8 +383,12 @@ public class Net {
                 if (other.frozen) frozen.add(id);
             }
         }
+        Map<UUID, Integer> avatars = new HashMap<>();
+        data.avatars.forEach((id, image) -> avatars.put(id, image.id()));
+        PhoneData.Image wall = data.wallPhotos.get(me);
         Sync msg = new Sync(posts, messages, data.follows.getOrDefault(me, Set.of()), data.names(), me,
-                w.balance, w.frozen, !w.pin.isEmpty(), List.copyOf(w.history), admin, frozen, balances);
+                w.balance, w.frozen, !w.pin.isEmpty(), List.copyOf(w.history), admin, frozen, balances,
+                avatars, data.patterns.getOrDefault(me, 0), wall == null ? 0 : wall.id());
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), msg);
     }
 }

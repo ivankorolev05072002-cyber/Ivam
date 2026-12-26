@@ -42,6 +42,41 @@ public class PhoneData extends SavedData {
     public UUID adminPlayer; // игрок, первым поставивший дата-центр
     public final Map<UUID, Wallet> wallets = new HashMap<>();
 
+    public record Image(int id, byte[] data) {}
+    public final Map<UUID, Image> avatars = new HashMap<>();
+    public final Map<UUID, Image> wallPhotos = new HashMap<>();
+    public final Map<UUID, Integer> patterns = new HashMap<>(); // узор фона, 0 по умолчанию
+
+    /** Новый номер на каждую загрузку, чтобы клиенты не показывали старую картинку из кэша. */
+    public Image newImage(byte[] data) { return new Image(nextId++, data); }
+
+    /** Картинка по номеру: фото поста, аватар или собственный фон. */
+    public byte[] image(int id, UUID viewer) {
+        Post post = find(id);
+        if (post != null) return post.photo;
+        for (Image a : avatars.values()) if (a.id() == id) return a.data();
+        Image wall = wallPhotos.get(viewer);
+        return wall != null && wall.id() == id ? wall.data() : null;
+    }
+
+    private static CompoundTag images(Map<UUID, Image> map) {
+        CompoundTag tag = new CompoundTag();
+        map.forEach((id, image) -> {
+            CompoundTag t = new CompoundTag();
+            t.putInt("id", image.id());
+            t.putByteArray("data", image.data());
+            tag.put(id.toString(), t);
+        });
+        return tag;
+    }
+
+    private static void loadImages(CompoundTag tag, Map<UUID, Image> map) {
+        for (String key : tag.getAllKeys()) {
+            CompoundTag t = tag.getCompound(key);
+            map.put(UUID.fromString(key), new Image(t.getInt("id"), t.getByteArray("data")));
+        }
+    }
+
     public Wallet wallet(UUID account) {
         return wallets.computeIfAbsent(account, k -> new Wallet());
     }
@@ -50,6 +85,9 @@ public class PhoneData extends SavedData {
     public void deleteAccount(UUID id) {
         accounts.remove(id);
         wallets.remove(id);
+        avatars.remove(id);
+        wallPhotos.remove(id);
+        patterns.remove(id);
         posts.removeIf(p -> p.author.equals(id));
         posts.forEach(p -> p.likes.remove(id));
         messages.removeIf(m -> m.from().equals(id) || m.to().equals(id));
@@ -196,6 +234,11 @@ public class PhoneData extends SavedData {
         CompoundTag w = new CompoundTag();
         wallets.forEach((id, wallet) -> w.put(id.toString(), wallet.save()));
         tag.put("wallets", w);
+        tag.put("avatars", images(avatars));
+        tag.put("wallPhotos", images(wallPhotos));
+        CompoundTag pt = new CompoundTag();
+        patterns.forEach((id, pattern) -> pt.putInt(id.toString(), pattern));
+        tag.put("patterns", pt);
         return tag;
     }
 
@@ -228,6 +271,10 @@ public class PhoneData extends SavedData {
         if (tag.hasUUID("admin")) d.adminPlayer = tag.getUUID("admin");
         CompoundTag w = tag.getCompound("wallets");
         for (String key : w.getAllKeys()) d.wallets.put(UUID.fromString(key), Wallet.load(w.getCompound(key)));
+        loadImages(tag.getCompound("avatars"), d.avatars);
+        loadImages(tag.getCompound("wallPhotos"), d.wallPhotos);
+        CompoundTag pt = tag.getCompound("patterns");
+        for (String key : pt.getAllKeys()) d.patterns.put(UUID.fromString(key), pt.getInt(key));
         // мир из старой версии: ник становится аккаунтом, и его можно прошить в телефон
         CompoundTag n = tag.getCompound("names");
         for (String key : n.getAllKeys()) {

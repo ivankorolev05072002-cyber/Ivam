@@ -56,7 +56,8 @@ public class ChatScreen extends PhoneScreen {
             int y = top + 22;
             for (int i = scroll; i < people.size() && y < top + H - 18; i++, y += 18) {
                 UUID id = people.get(i);
-                button(g, mx, my, left + 4, y, W - 8, 16, ClientState.name(id), () -> {
+                avatar(g, id, left + 4, y, 16);
+                button(g, mx, my, left + 22, y, W - 26, 16, ClientState.name(id), () -> {
                     peer = id;
                     scroll = 0;
                     setFocused(input);
@@ -66,6 +67,7 @@ public class ChatScreen extends PhoneScreen {
         }
 
         g.drawCenteredString(font, ClientState.name(peer), left + W / 2, top + 22, 0xFFD866);
+        avatar(g, peer, left + W / 2 - font.width(ClientState.name(peer)) / 2 - 15, top + 20, 11);
         List<Net.MsgView> chat = ClientState.data.messages().stream()
                 .filter(m -> (m.from().equals(me) && m.to().equals(peer)) || (m.from().equals(peer) && m.to().equals(me)))
                 .toList();
@@ -80,7 +82,8 @@ public class ChatScreen extends PhoneScreen {
             int y = bottom - height;
             if (y < top + 33) break;
             int w = lines.stream().mapToInt(font::width).max().orElse(0) + 6;
-            int x = mine ? left + W - 4 - w : left + 4;
+            int x = mine ? left + W - 4 - w : left + 18;
+            if (!mine) avatar(g, peer, left + 4, bottom - 11, 11);
             g.fill(x, y, x + w, bottom, mine ? 0xFF3D6B4F : 0xFF3A4152);
             if (m.voiceId() != 0) {
                 hit(x, y, w, height, () -> Net.send(Net.VOICE_GET, m.voiceId(), null, ""), null);
