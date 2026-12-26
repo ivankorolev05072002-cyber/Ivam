@@ -232,7 +232,6 @@ public class Voice {
         float gain = Math.max(0f, Math.min(1f, fade));
         if (gain <= 0f) return;
         Speaker.push(speaker, Adpcm.decode(frame, 0, gain * volume()));
-        say("♪ Говорит " + from.getGameProfile().getName());
     }
 
     public static void playClip(byte[] data) {
