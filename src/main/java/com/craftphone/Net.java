@@ -163,7 +163,7 @@ public class Net {
             }
             case DELETE -> {
                 PhoneData.Post p = data.find(a.postId());
-                if (p != null && (p.author.equals(me) || player.hasPermissions(2))) data.posts.remove(p);
+                if (p != null && p.author.equals(me)) data.posts.remove(p);
             }
             case FOLLOW -> {
                 if (a.target().equals(me) || !data.names.containsKey(a.target())) break;
