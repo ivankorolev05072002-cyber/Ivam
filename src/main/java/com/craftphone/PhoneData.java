@@ -17,8 +17,14 @@ public class PhoneData extends SavedData {
         public final int id;
         public final UUID author;
         public final String text;
+        public final byte[] photo; // пустой массив, если пост без фото
         public final Set<UUID> likes = new HashSet<>();
-        Post(int id, UUID author, String text) { this.id = id; this.author = author; this.text = text; }
+        Post(int id, UUID author, String text, byte[] photo) {
+            this.id = id;
+            this.author = author;
+            this.text = text;
+            this.photo = photo;
+        }
     }
 
     public record Msg(UUID from, UUID to, String text) {}
@@ -33,8 +39,8 @@ public class PhoneData extends SavedData {
         return server.overworld().getDataStorage().computeIfAbsent(PhoneData::load, PhoneData::new, "craftphone");
     }
 
-    public void addPost(UUID author, String text) {
-        posts.add(0, new Post(nextId++, author, text));
+    public void addPost(UUID author, String text, byte[] photo) {
+        posts.add(0, new Post(nextId++, author, text, photo));
         while (posts.size() > MAX_POSTS) posts.remove(posts.size() - 1);
     }
 
@@ -73,6 +79,7 @@ public class PhoneData extends SavedData {
             t.putInt("id", post.id);
             t.putUUID("author", post.author);
             t.putString("text", post.text);
+            t.putByteArray("photo", post.photo);
             t.put("likes", uuids(post.likes));
             p.add(t);
         }
@@ -106,7 +113,7 @@ public class PhoneData extends SavedData {
         ListTag p = tag.getList("posts", Tag.TAG_COMPOUND);
         for (int i = 0; i < p.size(); i++) {
             CompoundTag t = p.getCompound(i);
-            Post post = new Post(t.getInt("id"), t.getUUID("author"), t.getString("text"));
+            Post post = new Post(t.getInt("id"), t.getUUID("author"), t.getString("text"), t.getByteArray("photo"));
             post.likes.addAll(uuids(t.getList("likes", Tag.TAG_COMPOUND)));
             d.posts.add(post);
         }

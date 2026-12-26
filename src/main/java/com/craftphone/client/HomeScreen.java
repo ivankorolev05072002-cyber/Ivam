@@ -17,6 +17,7 @@ public class HomeScreen extends PhoneScreen {
         app(g, mx, my, 2, "Змейка", () -> minecraft.setScreen(new SnakeScreen()));
         app(g, mx, my, 3, "2048", () -> minecraft.setScreen(new Game2048Screen()));
         app(g, mx, my, 4, "Крипер-сапёр", () -> minecraft.setScreen(new MinesScreen()));
+        app(g, mx, my, 5, "Камера", Camera::start);
     }
 
     private void app(GuiGraphics g, int mx, int my, int i, String name, Runnable open) {

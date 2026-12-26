@@ -4,6 +4,7 @@ import com.craftphone.Net;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 
 import java.util.List;
@@ -67,12 +68,22 @@ public class FeedScreen extends PhoneScreen {
         for (int i = scroll; i < posts.size(); i++) {
             Net.PostView p = posts.get(i);
             List<FormattedCharSequence> lines = font.split(Component.literal(p.text()), W - 12);
-            int height = 28 + lines.size() * 10;
+            int height = 28 + lines.size() * 10 + (p.photo() ? Net.PHOTO_H + 2 : 0);
             if (y + height > top + H - 23) break;
             g.fill(left + 3, y, left + W - 3, y + height - 2, 0xFF2A3142);
             g.drawString(font, ClientState.name(p.author()), left + 6, y + 3, 0xFFD866);
             hit(left + 6, y + 2, font.width(ClientState.name(p.author())), 10, () -> open(PAGE, p.author()), null);
             int ty = y + 13;
+            if (p.photo()) {
+                int px = left + (W - Net.PHOTO_W) / 2;
+                g.fill(px, ty, px + Net.PHOTO_W, ty + Net.PHOTO_H, 0xFF10151F);
+                ResourceLocation texture = ClientState.photo(p.id());
+                if (texture != null) {
+                    g.blit(texture, px, ty, Net.PHOTO_W, Net.PHOTO_H, 0f, 0f,
+                            Net.PHOTO_W, Net.PHOTO_H, Net.PHOTO_W, Net.PHOTO_H);
+                }
+                ty += Net.PHOTO_H + 2;
+            }
             for (FormattedCharSequence line : lines) {
                 g.drawString(font, line, left + 6, ty, 0xFFFFFF);
                 ty += 10;
