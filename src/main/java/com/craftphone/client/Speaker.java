@@ -18,7 +18,7 @@ class Speaker {
     static synchronized void push(UUID who, short[] frame) {
         Deque<short[]> queue = QUEUES.computeIfAbsent(who, k -> new ArrayDeque<>());
         queue.add(frame);
-        if (!who.equals(CLIP) && !who.equals(VIDEO) && queue.size() > 15) queue.poll(); // не копим задержку
+        if (!who.equals(CLIP) && !who.equals(VIDEO) && !who.equals(Sounds.MESSAGE) && !who.equals(Sounds.RING) && queue.size() > 15) queue.poll(); // не копим задержку
         if (thread == null || !thread.isAlive()) {
             thread = new Thread(Speaker::run, "CraftPhone voice");
             thread.setDaemon(true);

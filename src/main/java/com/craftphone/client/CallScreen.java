@@ -6,7 +6,6 @@ import com.craftphone.Net;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.event.TickEvent;
@@ -26,6 +25,11 @@ public class CallScreen extends PhoneScreen {
 
     public static void accept(Calls.State msg) {
         Minecraft mc = Minecraft.getInstance();
+        if (msg.state() == Calls.MESSAGE) {
+            Sounds.play(VoiceSettings.messageSound);
+            return;
+        }
+        Speaker.stop(Sounds.RING);
         state = msg.state();
         name = msg.name();
         ticks = 0;
@@ -44,8 +48,9 @@ public class CallScreen extends PhoneScreen {
         while (Voice.CALL.consumeClick()) {
             if (state != Calls.NONE && mc.screen == null) mc.setScreen(new CallScreen());
         }
-        if (state == Calls.INCOMING && mc.player != null && ticks++ % 30 == 0) {
-            mc.player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1f, 1.2f);
+        if (state == Calls.OUTGOING && ticks++ % 80 == 0) Sounds.beep();
+        if (state == Calls.INCOMING && mc.player != null && ticks++ % 50 == 0) {
+            Sounds.ring(VoiceSettings.ringSound);
             mc.player.displayClientMessage(Component.literal("☎ Звонит " + name + ": нажми J"), true);
         }
     }

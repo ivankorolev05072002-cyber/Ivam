@@ -2,7 +2,9 @@ package com.craftphone;
 
 /** Приложения, которые скачиваются из Маркета. Номер приложения = бит в списке установленных. */
 public final class Apps {
-    public record App(String name, String icon, int color, int size) {
+    public record App(String name, String icon, int color, int size, int price) {
+        App(String name, String icon, int color, int size) { this(name, icon, color, size, 0); }
+
         /** Игры для ноутбука живут на его диске и не занимают память телефона. */
         public boolean laptop() { return size == 0; }
     }
@@ -18,17 +20,22 @@ public final class Apps {
             new App("Пары", "♣", 0xFFA04878, 16),
             new App("Лабиринт Ада", "☠", 0xFF8B2020, 0),
             new App("Город", "▣", 0xFF3A6A8A, 0),
+            new App("Гонки", "⛟", 0xFF9A3A3A, 0),
+            new App("Арканоид", "▬", 0xFF3A7A9A, 0),
+            new App("Космобой", "▲", 0xFF2A2A6A, 0, 5),
+            new App("Танки", "♜", 0xFF4A6A2A, 0, 8),
+            new App("Прыгун", "♟", 0xFF9A5A20, 0, 12),
     };
 
     /** Память телефона в МБ по уровням и цена перехода на следующий уровень. */
     public static final int[] STORAGE = {64, 96, 128, 192};
-    public static final int[] PRICE = {50, 100, 200};
+    public static final int[] PRICE = {10, 20, 40}; // в марках (mk)
 
-    public static final int PHOTO_MB = 4, VIDEO_MB = 16, CUSTOM_MB = 4;
+    public static final int PHOTO_MB = 4, VIDEO_MB = 16;
 
-    /** Занятая память: игры, галерея (у видео номер отрицательный) и приложения игроков. */
-    public static int total(int installed, java.util.Collection<Integer> gallery, int custom) {
-        int sum = used(installed) + custom * CUSTOM_MB;
+    /** Занятая память: игры и галерея (у видео номер отрицательный). */
+    public static int total(int installed, java.util.Collection<Integer> gallery) {
+        int sum = used(installed);
         for (int id : gallery) sum += id < 0 ? VIDEO_MB : PHOTO_MB;
         return sum;
     }

@@ -33,17 +33,13 @@ public class PhoneData extends SavedData {
         }
     }
 
-    public static final int MAX_VIDEOS = 12, MAX_CHAT_VIDEOS = 10, MAX_GALLERY = 12, MAX_USER_APPS = 30; // чтобы мир не разрастался
+    public static final int MAX_VIDEOS = 12, MAX_CHAT_VIDEOS = 10, MAX_GALLERY = 12; // чтобы мир не разрастался
     public static final int MAX_VACANCIES = 50, MAX_OWN_VACANCIES = 5;
     public record Vacancy(int id, UUID author, String title, String pay, String text) {}
     public final List<Vacancy> vacancies = new ArrayList<>(); // новые в начале
 
     public record Media(int id, byte[] photo, byte[] video) {} // id < 0 у видео
     public final Map<UUID, List<Media>> gallery = new HashMap<>();
-    public record UserApp(int id, UUID author, int type, String name, List<String> rows, boolean suspicious) {}
-    public final List<UserApp> userApps = new ArrayList<>();
-    public final Map<UUID, Set<Integer>> myApps = new HashMap<>();
-
     public record Msg(UUID from, UUID to, String text, int voiceId, byte[] voice) {}
 
     public final List<Post> posts = new ArrayList<>();       // новые в начале
@@ -63,6 +59,7 @@ public class PhoneData extends SavedData {
 
     public final Map<UUID, Integer> apps = new HashMap<>();    // скачанные приложения, по битам
     public final Map<UUID, Integer> storage = new HashMap<>(); // уровень памяти телефона
+    public final Map<UUID, Integer> owned = new HashMap<>();   // купленные игры, по битам
 
     /** Новый номер на каждую загрузку, чтобы клиенты не показывали старую картинку из кэша. */
     public Image newImage(byte[] data) { return new Image(nextId++, data); }
@@ -106,8 +103,7 @@ public class PhoneData extends SavedData {
         wallPhotos.remove(id);
         patterns.remove(id);
         gallery.remove(id);
-        myApps.remove(id);
-        userApps.removeIf(a -> a.author().equals(id));
+        owned.remove(id);
         apps.remove(id);
         storage.remove(id);
         posts.removeIf(p -> p.author.equals(id));
@@ -177,8 +173,7 @@ public class PhoneData extends SavedData {
 
     public int used(UUID account) {
         return Apps.total(apps.getOrDefault(account, 0),
-                gallery.getOrDefault(account, List.of()).stream().map(Media::id).toList(),
-                (int) userApps.stream().filter(a -> myApps.getOrDefault(account, Set.of()).contains(a.id())).count());
+                gallery.getOrDefault(account, List.of()).stream().map(Media::id).toList());
     }
 
     public int free(UUID account) {
@@ -199,8 +194,21 @@ public class PhoneData extends SavedData {
         return null;
     }
 
-    public void addUserApp(UUID author, int type, String name, List<String> rows, boolean suspicious) {
-        userApps.add(0, new UserApp(nextId++, author, type, name, rows, suspicious));
+    /** Покупка: деньги уходят на счёт Kontibia. Возвращает причину отказа или null. */
+    public String pay(ServerPlayer player, UUID account, int price, String what) {
+        if (!accounts.get(account).owner().equals(player.getUUID())) return "Это не твой аккаунт";
+        Wallet from = wallet(account);
+        if (from.frozen) return "Счёт заморожен";
+        if (from.balance < price) return "Не хватает марок";
+        from.balance -= price;
+        from.log("-" + price + " mk: " + what);
+        UUID bank = findAccount(ADMIN_NAME);
+        if (bank != null && accounts.get(bank).owner().equals(adminPlayer)) {
+            Wallet to = wallet(bank);
+            to.balance += price;
+            to.log("+" + price + " mk: " + what);
+        }
+        return null;
     }
 
     private void add(Msg msg) {
@@ -347,21 +355,9 @@ public class PhoneData extends SavedData {
             gal.put(id.toString(), items);
         });
         tag.put("gallery", gal);
-        ListTag ua = new ListTag();
-        for (UserApp app : userApps) {
-            CompoundTag t = new CompoundTag();
-            t.putInt("id", app.id());
-            t.putUUID("author", app.author());
-            t.putInt("type", app.type());
-            t.putString("name", app.name());
-            t.putString("rows", String.join("\n", app.rows()));
-            t.putBoolean("suspicious", app.suspicious());
-            ua.add(t);
-        }
-        tag.put("userApps", ua);
-        CompoundTag mine = new CompoundTag();
-        myApps.forEach((id, set) -> mine.putIntArray(id.toString(), set.stream().mapToInt(Integer::intValue).toArray()));
-        tag.put("myApps", mine);
+        CompoundTag ow = new CompoundTag();
+        owned.forEach((id, mask) -> ow.putInt(id.toString(), mask));
+        tag.put("owned", ow);
         return tag;
     }
 
@@ -420,18 +416,8 @@ public class PhoneData extends SavedData {
             }
             d.gallery.put(UUID.fromString(key), list);
         }
-        ListTag ua = tag.getList("userApps", Tag.TAG_COMPOUND);
-        for (int i = 0; i < ua.size(); i++) {
-            CompoundTag t = ua.getCompound(i);
-            d.userApps.add(new UserApp(t.getInt("id"), t.getUUID("author"), t.getInt("type"), t.getString("name"),
-                    List.of(t.getString("rows").split("\n")), t.getBoolean("suspicious")));
-        }
-        CompoundTag mine = tag.getCompound("myApps");
-        for (String key : mine.getAllKeys()) {
-            Set<Integer> set = new HashSet<>();
-            for (int v : mine.getIntArray(key)) set.add(v);
-            d.myApps.put(UUID.fromString(key), set);
-        }
+        CompoundTag ow = tag.getCompound("owned");
+        for (String key : ow.getAllKeys()) d.owned.put(UUID.fromString(key), ow.getInt(key));
         // мир из старой версии: ник становится аккаунтом, и его можно прошить в телефон
         CompoundTag n = tag.getCompound("names");
         for (String key : n.getAllKeys()) {

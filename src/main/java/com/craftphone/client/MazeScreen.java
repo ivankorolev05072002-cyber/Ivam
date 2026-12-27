@@ -88,17 +88,49 @@ public class MazeScreen extends GameScreen {
         double nx = px + Math.cos(angle) * move, ny = py + Math.sin(angle) * move;
         if (!wall(nx, py)) px = nx;
         if (!wall(px, ny)) py = ny;
+        int[][] way = distances();
         for (Enemy e : enemies) {
-            if (!visible(e)) continue;
             double d = Math.hypot(e.x - px, e.y - py);
-            if (d > 0.8) {
-                double ex = e.x + (px - e.x) / d * 0.05, ey = e.y + (py - e.y) / d * 0.05;
-                if (!wall(ex, ey)) {
-                    e.x = ex;
-                    e.y = ey;
+            if (d > 0.8) { // идёт по коридорам, даже если не видит тебя
+                int cx = (int) e.x, cy = (int) e.y;
+                double tx = px, ty = py;
+                if (way[cy][cx] > 1) {
+                    int[][] near = {{cx + 1, cy}, {cx - 1, cy}, {cx, cy + 1}, {cx, cy - 1}};
+                    for (int[] n : near) {
+                        if (!wall(n[0], n[1]) && way[n[1]][n[0]] < way[cy][cx]) {
+                            tx = n[0] + 0.5;
+                            ty = n[1] + 0.5;
+                            break;
+                        }
+                    }
                 }
-            } else if (random.nextInt(8) == 0) health -= 6;
+                double length = Math.hypot(tx - e.x, ty - e.y);
+                if (length > 0.001) {
+                    double step = Math.min(0.045, length);
+                    e.x += (tx - e.x) / length * step;
+                    e.y += (ty - e.y) / length * step;
+                }
+            } else if (visible(e) && random.nextInt(8) == 0) health -= 6;
         }
+    }
+
+    /** Сколько клеток от каждой клетки до игрока. */
+    private int[][] distances() {
+        int[][] way = new int[16][16];
+        for (int[] row : way) Arrays.fill(row, 999);
+        ArrayDeque<int[]> queue = new ArrayDeque<>();
+        way[(int) py][(int) px] = 0;
+        queue.add(new int[] {(int) px, (int) py});
+        while (!queue.isEmpty()) {
+            int[] c = queue.poll();
+            int[][] near = {{c[0] + 1, c[1]}, {c[0] - 1, c[1]}, {c[0], c[1] + 1}, {c[0], c[1] - 1}};
+            for (int[] n : near) {
+                if (wall(n[0], n[1]) || way[n[1]][n[0]] <= way[c[1]][c[0]] + 1) continue;
+                way[n[1]][n[0]] = way[c[1]][c[0]] + 1;
+                queue.add(n);
+            }
+        }
+        return way;
     }
 
     private void shoot() {
@@ -154,9 +186,20 @@ public class MazeScreen extends GameScreen {
         g.fill(ox + VW / 2 - 8, oy + VH - 34, ox + VW / 2 + 8, oy + VH, 0xFF555B66);
         if (flash > 3) g.fill(ox + VW / 2 - 7, oy + VH - 48, ox + VW / 2 + 7, oy + VH - 34, 0xFFFFD040);
         hit(ox, oy, VW, VH, this::shoot, null);
+        // карта: стены, ты (белый) и монстры (красные)
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 16; x++) {
+                g.fill(ox + x * 3, oy + y * 3, ox + x * 3 + 3, oy + y * 3 + 3, wall(x, y) ? 0xFF808080 : 0xFF101010);
+            }
+        }
+        for (Enemy e : enemies) dot(g, ox + (int) (e.x * 3), oy + (int) (e.y * 3), 0xFFFF3030);
+        dot(g, ox + (int) (px * 3), oy + (int) (py * 3), 0xFFFFFFFF);
+        g.drawString(font, "Осталось: " + enemies.size(), ox + VW - 66, oy + 3, 0xFFFFFF);
         String status = (health <= 0 ? "Ты погиб! " : "Здоровье: " + health + "  ") + "Волна " + wave + "  Убито: " + kills;
         footer(g, mx, my, status, health <= 0 ? "Мой счёт в Лабиринте Ада: " + kills : null);
     }
+
+    private void dot(GuiGraphics g, int x, int y, int color) { g.fill(x - 1, y - 1, x + 1, y + 1, color); }
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {

@@ -24,5 +24,18 @@ public class SettingsScreen extends PhoneScreen {
         }
         button(g, mx, my, left + 6, top + 166, W - 12, 18, "Сделать фото для фона",
                 () -> Camera.start(Camera.Purpose.WALLPAPER));
+        button(g, mx, my, left + 6, top + 188, W - 12, 16,
+                "♪ Сообщение: " + Sounds.NAMES[VoiceSettings.messageSound], () -> {
+                    VoiceSettings.messageSound = (VoiceSettings.messageSound + 1) % Sounds.NAMES.length;
+                    VoiceSettings.save();
+                    Speaker.stop(Sounds.MESSAGE);
+                    Sounds.play(VoiceSettings.messageSound);
+                });
+        button(g, mx, my, left + 6, top + 208, W - 12, 16,
+                "☎ Звонок: " + Sounds.NAMES[VoiceSettings.ringSound], () -> {
+                    VoiceSettings.ringSound = (VoiceSettings.ringSound + 1) % Sounds.NAMES.length;
+                    VoiceSettings.save();
+                    Sounds.ring(VoiceSettings.ringSound);
+                });
     }
 }

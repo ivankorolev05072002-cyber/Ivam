@@ -1,7 +1,6 @@
 package com.craftphone.client;
 
 import com.craftphone.Apps;
-import com.craftphone.Net;
 import net.minecraft.client.gui.GuiGraphics;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,10 +26,9 @@ public class HomeScreen extends PhoneScreen {
         icons.add(new Icon("РК", "РК", 0xFF2F5FA8, () -> minecraft.setScreen(new JobsScreen())));
         icons.add(new Icon("Inet", "In", 0xFF3B6FD4, () -> minecraft.setScreen(new FeedScreen())));
         icons.add(new Icon("Сообщения", "✉", 0xFF3D9B5F, () -> minecraft.setScreen(new ChatScreen())));
-        icons.add(new Icon("Кошелёк", "$", 0xFFB8862B, () -> minecraft.setScreen(new WalletScreen())));
-        icons.add(new Icon("Маркет", "▼", 0xFF1F9E8A, () -> minecraft.setScreen(new MarketScreen())));
+        icons.add(new Icon("Кошелёк", "mk", 0xFFB8862B, () -> minecraft.setScreen(new WalletScreen())));
+        icons.add(new Icon("MobTake", "▼", 0xFF1F9E8A, () -> minecraft.setScreen(new MarketScreen())));
         icons.add(new Icon("Галерея", "▣", 0xFF7A8A3A, () -> minecraft.setScreen(new GalleryScreen())));
-        icons.add(new Icon("Конструктор", "✎", 0xFF9A6A30, () -> minecraft.setScreen(new EditorScreen())));
         icons.add(new Icon("Аватар", "☺", 0xFF8A4FB8, () -> minecraft.setScreen(new AvatarScreen())));
         icons.add(new Icon("Настройки", "⚙", 0xFF5A6275, () -> minecraft.setScreen(new SettingsScreen())));
         if (!laptop) {
@@ -38,7 +36,7 @@ public class HomeScreen extends PhoneScreen {
             icons.add(new Icon("Видео", "▶", 0xFF9B3535, Camera::startVideo));
             icons.add(new Icon("Микрофон", "♪", 0xFFB0455A, () -> minecraft.setScreen(new VoiceScreen(true))));
         } else {
-            icons.add(new Icon("Паровоз", "♨", 0xFF1B2838, () -> minecraft.setScreen(new SteamScreen())));
+            icons.add(new Icon("TanniaApps", "♨", 0xFF1B2838, () -> minecraft.setScreen(new SteamScreen())));
             if (ClientState.data.admin()) {
                 icons.add(new Icon("Банк", "Б", 0xFF2E7D87, () -> minecraft.setScreen(new BankScreen())));
             }
@@ -48,10 +46,6 @@ public class HomeScreen extends PhoneScreen {
             int id = n;
             Apps.App a = Apps.ALL[n];
             icons.add(new Icon(a.name(), a.icon(), a.color(), () -> minecraft.setScreen(MarketScreen.open(id))));
-        }
-        for (Net.AppView a : ClientState.data.userApps()) {
-            if (!ClientState.data.myApps().contains(a.id())) continue;
-            icons.add(new Icon(a.name(), "✎", 0xFF4A5570, () -> minecraft.setScreen(new CustomAppScreen(a))));
         }
         int perPage = (laptop ? 6 : 4) * 4;
         int pages = (icons.size() + perPage - 1) / perPage;

@@ -53,7 +53,7 @@ public class BankScreen extends PhoneScreen {
             UUID id = client;
             boolean frozen = d.frozenAccounts().contains(id);
             g.drawCenteredString(font, ClientState.name(id), left + W / 2, top + 26, 0xFFFFFF);
-            g.drawCenteredString(font, "Баланс: " + d.balances().getOrDefault(id, 0L)
+            g.drawCenteredString(font, "Баланс: " + d.balances().getOrDefault(id, 0L) + " mk"
                     + (frozen ? " (заморожен)" : ""), left + W / 2, top + 40, 0xFFD866);
             g.drawString(font, "Сумма:", left + 8, top + 70, 0xAAAAAA);
             button(g, mx, my, left + 6, top + 92, W - 12, 18, "Пополнить счёт", () -> {
@@ -85,7 +85,7 @@ public class BankScreen extends PhoneScreen {
         int y = top + 36;
         for (int i = scroll; i < people.size() && y < top + H - 18; i++, y += 18) {
             UUID id = people.get(i);
-            String row = ClientState.name(id) + ": " + d.balances().getOrDefault(id, 0L)
+            String row = ClientState.name(id) + ": " + d.balances().getOrDefault(id, 0L) + " mk"
                     + (d.frozenAccounts().contains(id) ? " (заморожен)" : "");
             button(g, mx, my, left + 4, y, W - 8, 16, row, () -> {
                 client = id;

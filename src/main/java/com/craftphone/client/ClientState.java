@@ -13,7 +13,7 @@ public class ClientState {
     static final Net.Sync EMPTY = new Net.Sync(List.of(), List.of(), Set.of(), Map.of(), new UUID(0, 0),
             0, false, false, List.of(), false, Set.of(), Map.of(),
             Map.of(), 0, 0, List.of(), 0, 0,
-            List.of(), List.of(), Set.of());
+            List.of());
     public static Net.Sync data = EMPTY;
     public static BlockPos laptop; // null, если открыт телефон
 

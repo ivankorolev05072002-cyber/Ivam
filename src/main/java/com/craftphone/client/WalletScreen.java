@@ -56,7 +56,7 @@ public class WalletScreen extends PhoneScreen {
     @Override
     protected void content(GuiGraphics g, int mx, int my) {
         Net.Sync d = ClientState.data;
-        g.drawCenteredString(font, "Баланс: " + d.balance(), left + W / 2, top + 24, 0xFFD866);
+        g.drawCenteredString(font, "Баланс: " + d.balance() + " mk", left + W / 2, top + 24, 0xFFD866);
         if (d.frozen()) g.drawCenteredString(font, "Счёт заморожен", left + W / 2, top + 35, 0xFF6666);
 
         amount.visible = peer != null;

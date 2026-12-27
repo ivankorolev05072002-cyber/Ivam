@@ -20,7 +20,7 @@ import java.util.function.Supplier;
 /** Звонки между телефонами: гудки до 30 секунд, разговор до 5 минут. */
 @Mod.EventBusSubscriber(modid = CraftPhone.ID)
 public class Calls {
-    public static final int NONE = 0, OUTGOING = 1, INCOMING = 2, TALKING = 3;
+    public static final int NONE = 0, OUTGOING = 1, INCOMING = 2, TALKING = 3, MESSAGE = 4;
     private static final int RING_TICKS = 30 * 20, TALK_TICKS = 5 * 60 * 20;
 
     /** Что показать игроку: состояние и имя собеседника. */

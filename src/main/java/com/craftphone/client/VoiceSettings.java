@@ -16,6 +16,7 @@ class VoiceSettings {
     static int threshold = 25;      // порог для режима «по голосу»
     static int volume = 100;        // громкость других, проценты
     static boolean activation, muted, deaf;
+    static int messageSound = 0, ringSound = 3; // номера из Sounds.NAMES
 
     static {
         load();
@@ -47,6 +48,8 @@ class VoiceSettings {
         activation = Boolean.parseBoolean(p.getProperty("activation"));
         muted = Boolean.parseBoolean(p.getProperty("muted"));
         deaf = Boolean.parseBoolean(p.getProperty("deaf"));
+        messageSound = number(p, "messageSound", 0, 0, 3);
+        ringSound = number(p, "ringSound", 3, 0, 3);
     }
 
     static void save() {
@@ -58,6 +61,8 @@ class VoiceSettings {
         p.setProperty("activation", "" + activation);
         p.setProperty("muted", "" + muted);
         p.setProperty("deaf", "" + deaf);
+        p.setProperty("messageSound", "" + messageSound);
+        p.setProperty("ringSound", "" + ringSound);
         try (Writer out = Files.newBufferedWriter(file(), StandardCharsets.UTF_8)) {
             p.store(out, "CraftPhone voice");
         } catch (Exception e) {

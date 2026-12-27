@@ -13,6 +13,13 @@ public abstract class GameScreen extends PhoneScreen {
 
     protected abstract void restart();
 
+    /** Зажата ли клавиша: буква или стрелка. */
+    protected boolean held(int letter, int arrow) {
+        long window = minecraft.getWindow().getWindow();
+        return com.mojang.blaze3d.platform.InputConstants.isKeyDown(window, letter)
+                || com.mojang.blaze3d.platform.InputConstants.isKeyDown(window, arrow);
+    }
+
     protected void footer(GuiGraphics g, int mx, int my, String status, String shareText) {
         g.drawCenteredString(font, status, left + W / 2, top + H - 34, 0xFFFFFF);
         button(g, mx, my, left + 8, top + H - 20, 70, 16, "Заново", () -> {
