@@ -17,6 +17,7 @@ public class FeedScreen extends PhoneScreen {
     private UUID page;          // чья страница открыта
     private final Smooth scroll = new Smooth();
     private EditBox input;
+    private int editing;        // номер поста, текст которого меняем
     private boolean composing;  // строка ввода открыта только по кнопке «+», чтобы не занимать место
 
     public FeedScreen() { super("Inet"); }
@@ -47,6 +48,10 @@ public class FeedScreen extends PhoneScreen {
 
     private void compose(boolean on) {
         composing = on;
+        if (!on && editing != 0) {
+            editing = 0;
+            input.setValue("");
+        }
         input.visible = on;
         setFocused(on ? input : null);
     }
@@ -114,7 +119,7 @@ public class FeedScreen extends PhoneScreen {
         if (p.photo()) {
             int px = left + (W - pw) / 2;
             g.fill(px, ty, px + pw, ty + ph, 0xFF10151F);
-            ResourceLocation texture = ClientState.photo(p.id());
+            ResourceLocation texture = ClientState.photo(p.image());
             if (texture != null) {
                 g.blit(texture, px, ty, pw, ph, 0f, 0f, Net.PHOTO_W, Net.PHOTO_H, Net.PHOTO_W, Net.PHOTO_H);
             }
@@ -131,12 +136,29 @@ public class FeedScreen extends PhoneScreen {
         }
         button(g, mx, my, left + 6, ty, 40, 12, (p.liked() ? "♥ " : "♡ ") + p.likes(),
                 () -> Net.send(Net.LIKE, p.id(), null, ""));
+        if (p.author().equals(me())) {
+            button(g, mx, my, left + 50, ty, 32, 12, "Изм.", () -> {
+                compose(true);
+                editing = p.id();
+                input.setValue(p.text());
+            });
+            byte[] photo = p.photo() && !p.video() ? ClientState.bytes(p.image()) : null;
+            if (photo != null && photo.length == Net.PHOTO_BYTES) {
+                button(g, mx, my, left + 86, ty, 32, 12, "Фото",
+                        () -> minecraft.setScreen(new PhotoScreen(photo, p.id())));
+            }
+        }
         if (p.author().equals(me()) || ClientState.data.admin()) {
             button(g, mx, my, left + W - 50, ty, 44, 12, "Удал.", () -> Net.send(Net.DELETE, p.id(), null, ""));
         }
     }
 
     private void publish() {
+        if (editing != 0) {
+            Net.send(Net.EDIT_POST, editing, null, input.getValue());
+            compose(false);
+            return;
+        }
         if (input.getValue().isBlank()) return;
         Net.send(Net.POST, 0, null, input.getValue());
         input.setValue("");

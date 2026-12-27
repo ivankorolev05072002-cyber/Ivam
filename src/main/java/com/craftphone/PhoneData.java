@@ -19,22 +19,30 @@ public class PhoneData extends SavedData {
     public static class Post {
         public final int id;
         public final UUID author;
-        public final String text;
-        public final byte[] photo; // пустой массив, если пост без фото
+        public String text;
+        public byte[] photo; // пустой массив, если пост без фото
         public byte[] video = new byte[0]; // тогда photo — это обложка
         public final Set<UUID> likes = new HashSet<>();
+        public int image; // номер картинки: меняется после редактирования фото
         Post(int id, UUID author, String text, byte[] photo) {
             this.id = id;
             this.author = author;
             this.text = text;
             this.photo = photo;
+            this.image = id;
         }
     }
 
-    public static final int MAX_VIDEOS = 20; // чтобы мир не разрастался
+    public static final int MAX_VIDEOS = 12, MAX_CHAT_VIDEOS = 10, MAX_GALLERY = 12, MAX_USER_APPS = 30; // чтобы мир не разрастался
     public static final int MAX_VACANCIES = 50, MAX_OWN_VACANCIES = 5;
     public record Vacancy(int id, UUID author, String title, String pay, String text) {}
     public final List<Vacancy> vacancies = new ArrayList<>(); // новые в начале
+
+    public record Media(int id, byte[] photo, byte[] video) {} // id < 0 у видео
+    public final Map<UUID, List<Media>> gallery = new HashMap<>();
+    public record UserApp(int id, UUID author, int type, String name, List<String> rows, boolean suspicious) {}
+    public final List<UserApp> userApps = new ArrayList<>();
+    public final Map<UUID, Set<Integer>> myApps = new HashMap<>();
 
     public record Msg(UUID from, UUID to, String text, int voiceId, byte[] voice) {}
 
@@ -53,13 +61,16 @@ public class PhoneData extends SavedData {
     public final Map<UUID, Image> wallPhotos = new HashMap<>();
     public final Map<UUID, Integer> patterns = new HashMap<>(); // узор фона, 0 по умолчанию
 
+    public final Map<UUID, Integer> apps = new HashMap<>();    // скачанные приложения, по битам
+    public final Map<UUID, Integer> storage = new HashMap<>(); // уровень памяти телефона
+
     /** Новый номер на каждую загрузку, чтобы клиенты не показывали старую картинку из кэша. */
     public Image newImage(byte[] data) { return new Image(nextId++, data); }
 
     /** Картинка по номеру: фото поста, аватар или собственный фон. */
     public byte[] image(int id, UUID viewer) {
-        Post post = find(id);
-        if (post != null) return post.photo;
+        for (Post p : posts) if (p.image == id) return p.photo;
+        for (Media m : gallery.getOrDefault(viewer, List.of())) if (m.id() == id) return m.photo();
         for (Image a : avatars.values()) if (a.id() == id) return a.data();
         Image wall = wallPhotos.get(viewer);
         return wall != null && wall.id() == id ? wall.data() : null;
@@ -94,6 +105,11 @@ public class PhoneData extends SavedData {
         avatars.remove(id);
         wallPhotos.remove(id);
         patterns.remove(id);
+        gallery.remove(id);
+        myApps.remove(id);
+        userApps.removeIf(a -> a.author().equals(id));
+        apps.remove(id);
+        storage.remove(id);
         posts.removeIf(p -> p.author.equals(id));
         vacancies.removeIf(v -> v.author().equals(id));
         posts.forEach(p -> p.likes.remove(id));
@@ -139,13 +155,52 @@ public class PhoneData extends SavedData {
 
     public void addVoice(UUID from, UUID to, byte[] voice) {
         add(new Msg(from, to, "", nextId++, voice));
-        long count = messages.stream().filter(m -> m.voiceId() != 0).count();
+        long count = messages.stream().filter(m -> m.voiceId() > 0).count();
         for (int i = 0; count > MAX_VOICE_MESSAGES; i++) {
-            if (messages.get(i).voiceId() != 0) {
+            if (messages.get(i).voiceId() > 0) {
                 messages.remove(i--);
                 count--;
             }
         }
+    }
+
+    public void addChatVideo(UUID from, UUID to, byte[] video) {
+        add(new Msg(from, to, "", -(nextId++), video));
+        long count = messages.stream().filter(m -> m.voiceId() < 0).count();
+        for (int i = 0; count > MAX_CHAT_VIDEOS; i++) {
+            if (messages.get(i).voiceId() < 0) {
+                messages.remove(i--);
+                count--;
+            }
+        }
+    }
+
+    public int used(UUID account) {
+        return Apps.total(apps.getOrDefault(account, 0),
+                gallery.getOrDefault(account, List.of()).stream().map(Media::id).toList(),
+                (int) userApps.stream().filter(a -> myApps.getOrDefault(account, Set.of()).contains(a.id())).count());
+    }
+
+    public int free(UUID account) {
+        return Apps.STORAGE[storage.getOrDefault(account, 0)] - used(account);
+    }
+
+    public boolean addMedia(UUID account, byte[] photo, byte[] video) {
+        List<Media> list = gallery.computeIfAbsent(account, k -> new ArrayList<>());
+        boolean isVideo = video.length > 0;
+        if (list.size() >= MAX_GALLERY || free(account) < (isVideo ? Apps.VIDEO_MB : Apps.PHOTO_MB)) return false;
+        int id = nextId++;
+        list.add(0, new Media(isVideo ? -id : id, photo, video));
+        return true;
+    }
+
+    public Media media(UUID account, int id) {
+        for (Media m : gallery.getOrDefault(account, List.of())) if (m.id() == id) return m;
+        return null;
+    }
+
+    public void addUserApp(UUID author, int type, String name, List<String> rows, boolean suspicious) {
+        userApps.add(0, new UserApp(nextId++, author, type, name, rows, suspicious));
     }
 
     private void add(Msg msg) {
@@ -221,6 +276,7 @@ public class PhoneData extends SavedData {
             t.putByteArray("photo", post.photo);
             t.putByteArray("video", post.video);
             t.put("likes", uuids(post.likes));
+            t.putInt("image", post.image);
             p.add(t);
         }
         tag.put("posts", p);
@@ -272,6 +328,40 @@ public class PhoneData extends SavedData {
         CompoundTag pt = new CompoundTag();
         patterns.forEach((id, pattern) -> pt.putInt(id.toString(), pattern));
         tag.put("patterns", pt);
+        CompoundTag ap = new CompoundTag();
+        apps.forEach((id, mask) -> ap.putInt(id.toString(), mask));
+        tag.put("apps", ap);
+        CompoundTag st = new CompoundTag();
+        storage.forEach((id, level) -> st.putInt(id.toString(), level));
+        tag.put("storage", st);
+        CompoundTag gal = new CompoundTag();
+        gallery.forEach((id, list) -> {
+            ListTag items = new ListTag();
+            for (Media media : list) {
+                CompoundTag t = new CompoundTag();
+                t.putInt("id", media.id());
+                t.putByteArray("photo", media.photo());
+                t.putByteArray("video", media.video());
+                items.add(t);
+            }
+            gal.put(id.toString(), items);
+        });
+        tag.put("gallery", gal);
+        ListTag ua = new ListTag();
+        for (UserApp app : userApps) {
+            CompoundTag t = new CompoundTag();
+            t.putInt("id", app.id());
+            t.putUUID("author", app.author());
+            t.putInt("type", app.type());
+            t.putString("name", app.name());
+            t.putString("rows", String.join("\n", app.rows()));
+            t.putBoolean("suspicious", app.suspicious());
+            ua.add(t);
+        }
+        tag.put("userApps", ua);
+        CompoundTag mine = new CompoundTag();
+        myApps.forEach((id, set) -> mine.putIntArray(id.toString(), set.stream().mapToInt(Integer::intValue).toArray()));
+        tag.put("myApps", mine);
         return tag;
     }
 
@@ -284,6 +374,7 @@ public class PhoneData extends SavedData {
             Post post = new Post(t.getInt("id"), t.getUUID("author"), t.getString("text"), t.getByteArray("photo"));
             post.likes.addAll(uuids(t.getList("likes", Tag.TAG_COMPOUND)));
             post.video = t.getByteArray("video");
+            if (t.contains("image")) post.image = t.getInt("image");
             d.posts.add(post);
         }
         ListTag vl = tag.getList("vacancies", Tag.TAG_COMPOUND);
@@ -315,6 +406,32 @@ public class PhoneData extends SavedData {
         loadImages(tag.getCompound("wallPhotos"), d.wallPhotos);
         CompoundTag pt = tag.getCompound("patterns");
         for (String key : pt.getAllKeys()) d.patterns.put(UUID.fromString(key), pt.getInt(key));
+        CompoundTag ap = tag.getCompound("apps");
+        for (String key : ap.getAllKeys()) d.apps.put(UUID.fromString(key), ap.getInt(key));
+        CompoundTag st = tag.getCompound("storage");
+        for (String key : st.getAllKeys()) d.storage.put(UUID.fromString(key), st.getInt(key));
+        CompoundTag gal = tag.getCompound("gallery");
+        for (String key : gal.getAllKeys()) {
+            ListTag items = gal.getList(key, Tag.TAG_COMPOUND);
+            List<Media> list = new ArrayList<>();
+            for (int i = 0; i < items.size(); i++) {
+                CompoundTag t = items.getCompound(i);
+                list.add(new Media(t.getInt("id"), t.getByteArray("photo"), t.getByteArray("video")));
+            }
+            d.gallery.put(UUID.fromString(key), list);
+        }
+        ListTag ua = tag.getList("userApps", Tag.TAG_COMPOUND);
+        for (int i = 0; i < ua.size(); i++) {
+            CompoundTag t = ua.getCompound(i);
+            d.userApps.add(new UserApp(t.getInt("id"), t.getUUID("author"), t.getInt("type"), t.getString("name"),
+                    List.of(t.getString("rows").split("\n")), t.getBoolean("suspicious")));
+        }
+        CompoundTag mine = tag.getCompound("myApps");
+        for (String key : mine.getAllKeys()) {
+            Set<Integer> set = new HashSet<>();
+            for (int v : mine.getIntArray(key)) set.add(v);
+            d.myApps.put(UUID.fromString(key), set);
+        }
         // мир из старой версии: ник становится аккаунтом, и его можно прошить в телефон
         CompoundTag n = tag.getCompound("names");
         for (String key : n.getAllKeys()) {

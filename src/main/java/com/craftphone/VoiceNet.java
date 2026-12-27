@@ -39,12 +39,15 @@ public class VoiceNet {
         static Up read(FriendlyByteBuf b) { return new Up(b.readByteArray(FRAME), b.readBoolean()); }
     }
 
-    public record Speech(UUID speaker, byte[] frame) {
+    public record Speech(UUID speaker, byte[] frame, boolean call) {
         void write(FriendlyByteBuf b) {
             b.writeUUID(speaker);
             b.writeByteArray(frame);
+            b.writeBoolean(call);
         }
-        static Speech read(FriendlyByteBuf b) { return new Speech(b.readUUID(), b.readByteArray(FRAME)); }
+        static Speech read(FriendlyByteBuf b) {
+            return new Speech(b.readUUID(), b.readByteArray(FRAME), b.readBoolean());
+        }
     }
 
     public record Clip(byte[] data) {
@@ -61,9 +64,17 @@ public class VoiceNet {
                 if (out != null && out.size() < FRAME * MAX_FRAMES) out.writeBytes(msg.frame());
                 return;
             }
-            Speech speech = new Speech(player.getUUID(), msg.frame());
+            Speech speech = new Speech(player.getUUID(), msg.frame(), false);
+            UUID partner = Calls.partner(player.getUUID());
+            if (partner != null) { // собеседник по телефону слышит на любом расстоянии
+                ServerPlayer to = player.server.getPlayerList().getPlayer(partner);
+                if (to != null) {
+                    Net.CHANNEL.send(PacketDistributor.PLAYER.with(() -> to),
+                            new Speech(player.getUUID(), msg.frame(), true));
+                }
+            }
             for (ServerPlayer other : player.server.getPlayerList().getPlayers()) {
-                if (other == player || other.level() != player.level()) continue;
+                if (other == player || other.level() != player.level() || other.getUUID().equals(partner)) continue;
                 if (other.distanceToSqr(player) > RANGE * RANGE) continue;
                 if (player.isSpectator() && !other.isSpectator()) continue;
                 Net.CHANNEL.send(PacketDistributor.PLAYER.with(() -> other), speech);
@@ -74,7 +85,7 @@ public class VoiceNet {
 
     private static void handleSpeech(Speech msg, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() ->
-                DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> Voice.hear(msg.speaker(), msg.frame())));
+                DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> Voice.hear(msg.speaker(), msg.frame(), msg.call())));
         ctx.get().setPacketHandled(true);
     }
 

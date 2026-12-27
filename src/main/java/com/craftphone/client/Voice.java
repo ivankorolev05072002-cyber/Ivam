@@ -29,6 +29,7 @@ public class Voice {
     public static final KeyMapping TALK = new KeyMapping("key.craftphone.talk", GLFW.GLFW_KEY_V, CATEGORY);
     public static final KeyMapping MUTE = new KeyMapping("key.craftphone.mute", GLFW.GLFW_KEY_N, CATEGORY);
     public static final KeyMapping SETTINGS = new KeyMapping("key.craftphone.settings", GLFW.GLFW_KEY_K, CATEGORY);
+    public static final KeyMapping CALL = new KeyMapping("key.craftphone.call", GLFW.GLFW_KEY_J, CATEGORY);
     private static final UUID LOOPBACK = new UUID(0, 1);
 
     private static TargetDataLine mic;
@@ -48,6 +49,7 @@ public class Voice {
             event.register(TALK);
             event.register(MUTE);
             event.register(SETTINGS);
+            event.register(CALL);
         }
     }
 
@@ -175,7 +177,7 @@ public class Voice {
         boolean filming = film != null;
         if (filming && VoiceSettings.muted) return;
         boolean live = !filming && !message && !testing && !VoiceSettings.muted
-                && (VoiceSettings.activation || (TALK.isDown() && mc.screen == null));
+                && (CallScreen.talking() || VoiceSettings.activation || (TALK.isDown() && mc.screen == null));
 
         if (!filming && !message && !testing && !live) {
             halt();
@@ -190,7 +192,7 @@ public class Voice {
             level = amplify(pcm);
             byte[] frame = codec.encode(pcm);
             if (filming) {
-                if (film.size() < VoiceNet.FRAME * 250) film.writeBytes(frame);
+                if (film.size() < VoiceNet.FRAME * 750) film.writeBytes(frame);
             } else if (message) {
                 Net.CHANNEL.sendToServer(new VoiceNet.Up(frame, true));
                 if (++frames >= VoiceNet.MAX_FRAMES) sendMessage();
@@ -238,9 +240,13 @@ public class Voice {
     }
 
     /** Чем дальше говорящий, тем тише. */
-    public static void hear(UUID speaker, byte[] frame) {
+    public static void hear(UUID speaker, byte[] frame, boolean call) {
         Minecraft mc = Minecraft.getInstance();
         if (VoiceSettings.deaf || mc.level == null || mc.player == null || frame.length != VoiceNet.FRAME) return;
+        if (call) {
+            Speaker.push(speaker, Adpcm.decode(frame, 0, volume()));
+            return;
+        }
         Player from = mc.level.getPlayerByUUID(speaker);
         if (from == null) return;
         float near = 6f;

@@ -9,6 +9,8 @@ public abstract class GameScreen extends PhoneScreen {
 
     protected GameScreen(String title) { super(title, 176, 230); }
 
+    protected GameScreen(String title, int width, int height) { super(title, width, height); }
+
     protected abstract void restart();
 
     protected void footer(GuiGraphics g, int mx, int my, String status, String shareText) {

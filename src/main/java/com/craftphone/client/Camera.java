@@ -30,7 +30,7 @@ public class Camera {
         start(Purpose.POST);
     }
 
-    private static final int FRAME_MS = 125, MAX_SHOTS = 80; // 8 кадров в секунду, до 10 секунд
+    private static final int FRAME_MS = 125, MAX_SHOTS = 240; // 8 кадров в секунду, до 30 секунд
     private static boolean video, released;
     private static final List<byte[]> frames = new ArrayList<>();
     private static long began;
@@ -48,6 +48,7 @@ public class Camera {
         frames.clear();
         active = true;
         shot = 0;
+        zoom = 1;
         Minecraft.getInstance().setScreen(null);
     }
 
@@ -80,6 +81,21 @@ public class Camera {
         }
     }
 
+    private static double zoom = 1;
+
+    @SubscribeEvent
+    public static void onScroll(InputEvent.MouseScrollingEvent event) {
+        if (!active) return;
+        zoom = Math.max(1, Math.min(10, zoom + Math.signum(event.getScrollDelta())));
+        event.setCanceled(true); // не переключаем предметы
+    }
+
+    /** Зум через угол обзора: игра рисует кадр в полном разрешении. */
+    @SubscribeEvent
+    public static void onFov(net.minecraftforge.client.event.ViewportEvent.ComputeFov event) {
+        if (active) event.setFOV(event.getFOV() / zoom);
+    }
+
     @SubscribeEvent
     public static void onTick(TickEvent.ClientTickEvent event) {
         if (!active || event.phase != TickEvent.Phase.END) return;
@@ -88,8 +104,8 @@ public class Camera {
         if (mc.player == null || mc.screen != null) {
             stop();
         } else if (shot == 0) {
-            mc.player.displayClientMessage(Component.literal(video ? "Видео: ЛКМ начать и ещё раз ЛКМ закончить (до 10 с), ПКМ выйти"
-                    : "Камера: ЛКМ снять, ПКМ выйти"), true);
+            mc.player.displayClientMessage(Component.literal(video ? "Видео: ЛКМ начать и ещё раз ЛКМ закончить (до 30 с), колёсико зум, ПКМ выйти"
+                    : "Камера: ЛКМ снять, колёсико зум, ПКМ выйти"), true);
         }
     }
 

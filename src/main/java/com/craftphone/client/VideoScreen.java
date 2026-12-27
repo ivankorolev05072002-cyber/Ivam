@@ -52,8 +52,8 @@ public class VideoScreen extends PhoneScreen {
         began = 0;
     }
 
-    void accept(Net.Video video) {
-        if (parent != null && video.postId() == postId && clip == null) load(video.data());
+    void accept(int id, byte[] video) {
+        if (parent != null && id == postId && clip == null) load(video);
     }
 
     @Override
@@ -132,6 +132,15 @@ public class VideoScreen extends PhoneScreen {
             int half = (W - 16) / 2;
             button(g, mx, my, left + 6, top + H - 22, half, 18, "Опубликовать", this::publish);
             button(g, mx, my, left + 10 + half, top + H - 22, half, 18, "Переснять", Camera::startVideo);
+            button(g, mx, my, left + 6, top + 142, half, 16, "В галерею", () -> {
+                Net.sendVideo(Net.SAVE_VIDEO, null, "", thumbnail, data);
+                minecraft.setScreen(new HomeScreen());
+            });
+            button(g, mx, my, left + 10 + half, top + 142, half, 16, "Другу", () -> minecraft.setScreen(
+                    new SendScreen(this, to -> {
+                        Net.sendVideo(Net.VIDEO_SEND, to, "", thumbnail, data);
+                        minecraft.setScreen(new ChatScreen(to, ""));
+                    })));
         } else if (!text.isEmpty()) {
             int ty = y + vh + 30;
             for (var line : font.split(Component.literal(text), vw)) {
@@ -142,7 +151,7 @@ public class VideoScreen extends PhoneScreen {
     }
 
     private void publish() {
-        Net.sendVideo(caption.getValue(), thumbnail, data);
+        Net.sendVideo(Net.VIDEO_POST, null, caption.getValue(), thumbnail, data);
         minecraft.setScreen(new FeedScreen());
     }
 

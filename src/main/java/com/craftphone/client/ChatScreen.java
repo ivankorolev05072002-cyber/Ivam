@@ -13,6 +13,7 @@ import java.util.UUID;
 public class ChatScreen extends PhoneScreen {
     private UUID peer;
     private int scroll;
+    private int editing = -1; // какое своё сообщение меняем (с конца)
     private EditBox input;
 
     private String draft = "";
@@ -47,6 +48,7 @@ public class ChatScreen extends PhoneScreen {
         } else {
             Voice.cancelMessage();
             peer = null;
+            editing = -1;
             scroll = 0;
             input.setValue("");
         }
@@ -82,12 +84,20 @@ public class ChatScreen extends PhoneScreen {
                 .filter(m -> (m.from().equals(me) && m.to().equals(peer)) || (m.from().equals(peer) && m.to().equals(me)))
                 .toList();
         scroll = Math.max(0, Math.min(scroll, chat.size() - 1));
+        button(g, mx, my, left + 4, top + 20, 20, 12, "☎", () -> {
+            Net.send(Net.CALL_START, 0, peer, "");
+            minecraft.setScreen(null); // экран звонка откроется, когда сервер соединит
+        });
+        button(g, mx, my, left + W - 24, top + 20, 20, 12, "▣",
+                () -> minecraft.setScreen(new GalleryScreen(peer)));
         int bottom = top + H - 24;
+        int myCount = 0; // своих сообщений ниже текущего
         for (int i = chat.size() - 1 - scroll; i >= 0; i--) {
             Net.MsgView m = chat.get(i);
             boolean mine = m.from().equals(me);
             List<FormattedCharSequence> lines = font.split(Component.literal(
-                    m.voiceId() == 0 ? m.text() : "▶ Голосовое, " + m.seconds() + " с"), W - 46);
+                    m.voiceId() == 0 ? m.text() : m.voiceId() < 0 ? "▶ Видео" : "▶ Голосовое, " + m.seconds() + " с"), W - 46);
+            int nth = mine ? myCount++ : 0;
             int height = lines.size() * 10 + 4;
             int y = bottom - height;
             if (y < top + 33) break;
@@ -95,8 +105,16 @@ public class ChatScreen extends PhoneScreen {
             int x = mine ? left + W - 4 - w : left + 18;
             if (!mine) avatar(g, peer, left + 4, bottom - 11, 11);
             g.fill(x, y, x + w, bottom, mine ? 0xFF3D6B4F : 0xFF3A4152);
-            if (m.voiceId() != 0) {
+            if (m.voiceId() > 0) {
                 hit(x, y, w, height, () -> Net.send(Net.VOICE_GET, m.voiceId(), null, ""), null);
+            } else if (m.voiceId() < 0) {
+                hit(x, y, w, height, () -> minecraft.setScreen(new VideoScreen(this, m.voiceId(), "")), null);
+            } else if (mine) {
+                hit(x, y, w, height, null, () -> { // ПКМ: изменить своё сообщение
+                    editing = nth;
+                    input.setValue(m.text());
+                    setFocused(input);
+                });
             }
             for (int j = 0; j < lines.size(); j++) g.drawString(font, lines.get(j), x + 3, y + 3 + j * 10, 0xFFFFFF);
             bottom = y - 3;
@@ -107,14 +125,16 @@ public class ChatScreen extends PhoneScreen {
             button(g, mx, my, left + 62, by, 52, 16, "Отмена", Voice::cancelMessage);
             button(g, mx, my, left + 118, by, 54, 16, "Отпр.", Voice::sendMessage);
         } else {
-            button(g, mx, my, left + W - 69, by, 24, 16, "OK", this::sendMessage);
+            button(g, mx, my, left + W - 69, by, 24, 16, editing < 0 ? "OK" : "✎", this::sendMessage);
             button(g, mx, my, left + W - 42, by, 39, 16, "Голос", () -> Voice.startMessage(peer));
         }
     }
 
     private void sendMessage() {
         if (peer == null || input.getValue().isBlank()) return;
-        Net.send(Net.MESSAGE, 0, peer, input.getValue());
+        if (editing < 0) Net.send(Net.MESSAGE, 0, peer, input.getValue());
+        else Net.send(Net.EDIT_MSG, editing, peer, input.getValue());
+        editing = -1;
         input.setValue("");
         scroll = 0;
     }

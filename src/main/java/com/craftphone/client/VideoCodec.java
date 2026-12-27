@@ -21,7 +21,7 @@ import java.util.List;
 
 /** Видео: кадры JPEG и звук ADPCM одним массивом байтов. */
 class VideoCodec {
-    private static final int MAX_FRAMES = 80;
+    private static final int MAX_FRAMES = 240;
 
     /** Кадры уже в пикселях NativeImage (ABGR). */
     record Clip(List<int[]> frames, byte[] sound) {}
@@ -89,7 +89,7 @@ class VideoCodec {
                 frames.add(decode(jpeg));
             }
             int length = in.readInt();
-            if (length < 0 || length > in.available() || length > VoiceNet.FRAME * 250) return null;
+            if (length < 0 || length > in.available() || length > VoiceNet.FRAME * 800) return null;
             byte[] sound = new byte[length];
             in.readFully(sound);
             return new Clip(frames, sound);

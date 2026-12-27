@@ -19,6 +19,7 @@ public class PhotoScreen extends PhoneScreen {
     private ResourceLocation texture;
     private EditBox overlay, caption;
     private int place = 2, color;
+    private int editId; // не 0: меняем фото уже опубликованного поста
 
     public PhotoScreen(byte[] photo, Camera.Purpose purpose) {
         super("Новое фото");
@@ -27,12 +28,23 @@ public class PhotoScreen extends PhoneScreen {
         this.purpose = purpose;
     }
 
+    /** Редактирование фото поста. */
+    public PhotoScreen(byte[] photo, int editId) {
+        this(photo, Camera.Purpose.POST);
+        this.editId = editId;
+    }
+
+    @Override
+    protected void back() {
+        if (editId != 0) minecraft.setScreen(new FeedScreen()); else super.back();
+    }
+
     @Override
     protected void init() {
         super.init();
         overlay = box(overlay, top + 108, 24, "Текст на фото");
         caption = box(caption, top + 158, Net.MAX_CAPTION, "Подпись");
-        caption.visible = purpose == Camera.Purpose.POST;
+        caption.visible = purpose == Camera.Purpose.POST && editId == 0;
         setInitialFocus(overlay);
     }
 
@@ -79,14 +91,20 @@ public class PhotoScreen extends PhoneScreen {
         button(g, mx, my, left + 6, top + 128, half, 16, PLACES[place], () -> place = (place + 1) % PLACES.length);
         button(g, mx, my, left + 10 + half, top + 128, half, 16, COLOR_NAMES[color],
                 () -> color = (color + 1) % COLORS.length);
-        if (purpose == Camera.Purpose.POST) g.drawString(font, "Подпись к посту:", left + 6, top + 147, 0xAAAAAA);
+        if (caption.visible) g.drawString(font, "Подпись к посту:", left + 6, top + 147, 0xAAAAAA);
         String done = switch (purpose) {
-            case POST -> "Опубликовать";
+            case POST -> editId != 0 ? "Сохранить" : "Опубликовать";
             case WALLPAPER -> "Поставить на фон";
             case AVATAR -> "Сделать аватаром";
         };
         button(g, mx, my, left + 6, top + 180, W - 12, 18, done, this::finish);
-        button(g, mx, my, left + 6, top + 202, W - 12, 18, "Переснять", () -> Camera.start(purpose));
+        if (editId != 0) return;
+        button(g, mx, my, left + 6, top + 202, half, 18, "Переснять", () -> Camera.start(purpose));
+        button(g, mx, my, left + 10 + half, top + 202, half, 18, "В галерею", () -> {
+            refresh();
+            Net.sendImage(Net.SAVE_PHOTO, edited);
+            minecraft.setScreen(new HomeScreen());
+        });
     }
 
     private void finish() {
@@ -94,7 +112,8 @@ public class PhotoScreen extends PhoneScreen {
         byte[] result = edited;
         switch (purpose) {
             case POST -> {
-                Net.sendPhoto(caption.getValue(), result);
+                if (editId != 0) Net.sendImage(Net.EDIT_PHOTO, editId, result);
+                else Net.sendPhoto(caption.getValue(), result);
                 minecraft.setScreen(new FeedScreen());
             }
             case WALLPAPER -> {
