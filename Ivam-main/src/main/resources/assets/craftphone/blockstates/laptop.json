@@ -1,0 +1,1 @@
+{"variants": {"facing=north": {"model": "craftphone:block/laptop"}, "facing=east": {"model": "craftphone:block/laptop", "y": 90}, "facing=south": {"model": "craftphone:block/laptop", "y": 180}, "facing=west": {"model": "craftphone:block/laptop", "y": 270}}}
