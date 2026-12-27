@@ -64,7 +64,7 @@ public class PhotoScreen extends PhoneScreen {
         String key = place + ":" + color + ":" + overlay.getValue();
         if (texture != null && key.equals(drawn)) return;
         release();
-        edited = PhotoText.apply(photo, Net.PHOTO_W, Net.PHOTO_H, overlay.getValue(), place, COLORS[color]);
+        edited = PhotoText.apply(photo, Net.IMG_W, Net.IMG_H, overlay.getValue(), place, COLORS[color]);
         texture = ClientState.createTexture(edited);
         drawn = key;
     }

@@ -15,16 +15,26 @@ public class ChatScreen extends PhoneScreen {
     private int scroll;
     private EditBox input;
 
+    private String draft = "";
+
     public ChatScreen() { super("Сообщения"); }
+
+    /** Сразу открытый чат с готовым текстом (отклик на вакансию). */
+    public ChatScreen(UUID peer, String draft) {
+        this();
+        this.peer = peer;
+        this.draft = draft;
+    }
 
     @Override
     protected void init() {
         super.init();
-        String draft = input == null ? "" : input.getValue();
+        String text = input == null ? draft : input.getValue();
         input = new EditBox(font, left + 4, top + H - 20, W - 76, 16, Component.literal("Сообщение"));
         input.setMaxLength(Net.MAX_TEXT);
-        input.setValue(draft);
+        input.setValue(text);
         addRenderableWidget(input);
+        if (peer != null) setInitialFocus(input);
     }
 
     @Override

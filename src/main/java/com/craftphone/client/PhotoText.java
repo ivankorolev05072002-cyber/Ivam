@@ -17,15 +17,18 @@ final class PhotoText {
         }
         Graphics2D g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
-        int size = 13;
+        float k = width / 128f; // буквы и обводка растут вместе с фото
+        int size = Math.round(13 * k);
         do {
             g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, size--));
-        } while (size >= 8 && g.getFontMetrics().stringWidth(text) > width - 4);
-        int x = Math.max(2, (width - g.getFontMetrics().stringWidth(text)) / 2);
-        int y = position == 0 ? 14 : position == 1 ? height / 2 + 4 : height - 6;
+        } while (size >= 8 * k && g.getFontMetrics().stringWidth(text) > width - 4);
+        int x = Math.max(Math.round(2 * k), (width - g.getFontMetrics().stringWidth(text)) / 2);
+        int y = position == 0 ? Math.round(14 * k) : position == 1 ? height / 2 + Math.round(4 * k)
+                : height - Math.round(6 * k);
+        int edge = Math.max(1, Math.round(k * 0.8f));
         g.setColor(java.awt.Color.BLACK); // обводка, чтобы текст читался на любом фоне
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) g.drawString(text, x + dx, y + dy);
+        for (int dx = -edge; dx <= edge; dx++) {
+            for (int dy = -edge; dy <= edge; dy++) g.drawString(text, x + dx, y + dy);
         }
         g.setColor(new java.awt.Color(color));
         g.drawString(text, x, y);

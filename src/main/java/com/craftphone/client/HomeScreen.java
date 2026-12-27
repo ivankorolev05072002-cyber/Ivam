@@ -17,6 +17,7 @@ public class HomeScreen extends PhoneScreen {
         if (account != null) g.drawCenteredString(font, "@" + account, left + W / 2, top + 37, 0xFFD866);
         boolean laptop = ClientState.laptop != null;
         int i = 0;
+        app(g, mx, my, i++, "РК", "РК", 0xFF2F5FA8, () -> minecraft.setScreen(new JobsScreen()));
         app(g, mx, my, i++, "Inet", "In", 0xFF3B6FD4, () -> minecraft.setScreen(new FeedScreen()));
         app(g, mx, my, i++, "Сообщения", "✉", 0xFF3D9B5F, () -> minecraft.setScreen(new ChatScreen()));
         app(g, mx, my, i++, "Кошелёк", "$", 0xFFB8862B, () -> minecraft.setScreen(new WalletScreen()));
@@ -27,6 +28,7 @@ public class HomeScreen extends PhoneScreen {
         app(g, mx, my, i++, "Настройки", "⚙", 0xFF5A6275, () -> minecraft.setScreen(new SettingsScreen()));
         if (!laptop) {
             app(g, mx, my, i++, "Камера", "◉", 0xFF39414F, Camera::start);
+            app(g, mx, my, i++, "Видео", "▶", 0xFF9B3535, Camera::startVideo);
             app(g, mx, my, i++, "Микрофон", "♪", 0xFFB0455A, () -> minecraft.setScreen(new VoiceScreen(true)));
         } else if (ClientState.data.admin()) {
             app(g, mx, my, i++, "Банк", "Б", 0xFF2E7D87, () -> minecraft.setScreen(new BankScreen()));

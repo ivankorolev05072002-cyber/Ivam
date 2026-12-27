@@ -37,6 +37,7 @@ public class Voice {
     private static UUID target;
     private static int frames, hang;
     private static byte[] preroll;
+    private static java.io.ByteArrayOutputStream film; // звук снимаемого видео
     static int level;          // 0..100, для полоски громкости
     static boolean hearSelf;   // только на время проверки
 
@@ -114,12 +115,25 @@ public class Voice {
     static void toggleMute() {
         VoiceSettings.muted = !VoiceSettings.muted;
         VoiceSettings.save();
-        say(VoiceSettings.muted ? "Микрофон выключен" : "Микрофон включён");
     }
 
     static void stopLoopback() { Speaker.stop(LOOPBACK); }
 
     static boolean recording() { return message; }
+
+    static void startFilm() {
+        halt();
+        failed = false;
+        film = new java.io.ByteArrayOutputStream();
+    }
+
+    /** Возвращает записанный звук и освобождает микрофон. */
+    static byte[] stopFilm() {
+        byte[] sound = film == null ? new byte[0] : film.toByteArray();
+        film = null;
+        halt();
+        return sound;
+    }
 
     static int recordedSeconds() { return frames / 25; }
 
@@ -158,11 +172,12 @@ public class Voice {
         if (message && !(mc.screen instanceof ChatScreen)) cancelMessage();
 
         boolean testing = mc.screen instanceof VoiceScreen; // в настройках другие не слышат
-        boolean live = !message && !testing && !VoiceSettings.muted
+        boolean filming = film != null;
+        if (filming && VoiceSettings.muted) return;
+        boolean live = !filming && !message && !testing && !VoiceSettings.muted
                 && (VoiceSettings.activation || (TALK.isDown() && mc.screen == null));
-        if (VoiceSettings.muted && TALK.isDown() && mc.screen == null) say("Микрофон выключен (N)");
 
-        if (!message && !testing && !live) {
+        if (!filming && !message && !testing && !live) {
             halt();
             failed = false;
             return;
@@ -174,7 +189,9 @@ public class Voice {
             mic.read(pcm, 0, pcm.length);
             level = amplify(pcm);
             byte[] frame = codec.encode(pcm);
-            if (message) {
+            if (filming) {
+                if (film.size() < VoiceNet.FRAME * 250) film.writeBytes(frame);
+            } else if (message) {
                 Net.CHANNEL.sendToServer(new VoiceNet.Up(frame, true));
                 if (++frames >= VoiceNet.MAX_FRAMES) sendMessage();
             } else if (testing) {
@@ -197,7 +214,6 @@ public class Voice {
             preroll = null;
         }
         Net.CHANNEL.sendToServer(new VoiceNet.Up(frame, false));
-        say("● Ты говоришь");
     }
 
     /** Применяет громкость микрофона и возвращает уровень 0..100. */
@@ -214,7 +230,7 @@ public class Voice {
         return (int) Math.min(100, Math.sqrt(rms / 32767) * 150);
     }
 
-    private static float volume() {
+    static float volume() {
         Minecraft mc = Minecraft.getInstance();
         return mc.options.getSoundSourceVolume(SoundSource.MASTER)
                 * mc.options.getSoundSourceVolume(SoundSource.VOICE)
@@ -244,6 +260,7 @@ public class Voice {
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         message = false;
+        film = null;
         reset();
         Speaker.clear();
     }

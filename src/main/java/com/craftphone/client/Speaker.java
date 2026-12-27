@@ -11,12 +11,14 @@ class Speaker {
     static final UUID CLIP = new UUID(0, 0); // очередь голосового сообщения
     private static final Map<UUID, Deque<short[]>> QUEUES = new HashMap<>();
     private static final Set<UUID> PLAYING = new HashSet<>();
+    static final UUID VIDEO = new UUID(0, 2); // звук видео
+    private static final Map<UUID, Integer> WAITING = new HashMap<>();
     private static Thread thread;
 
     static synchronized void push(UUID who, short[] frame) {
         Deque<short[]> queue = QUEUES.computeIfAbsent(who, k -> new ArrayDeque<>());
         queue.add(frame);
-        if (!who.equals(CLIP) && queue.size() > 15) queue.poll(); // не копим задержку
+        if (!who.equals(CLIP) && !who.equals(VIDEO) && queue.size() > 15) queue.poll(); // не копим задержку
         if (thread == null || !thread.isAlive()) {
             thread = new Thread(Speaker::run, "CraftPhone voice");
             thread.setDaemon(true);
@@ -27,11 +29,13 @@ class Speaker {
     static synchronized void stop(UUID who) {
         QUEUES.remove(who);
         PLAYING.remove(who);
+        WAITING.remove(who);
     }
 
     static synchronized void clear() {
         QUEUES.clear();
         PLAYING.clear();
+        WAITING.clear();
     }
 
     private static synchronized int[] mix() {
@@ -40,7 +44,9 @@ class Speaker {
         while (it.hasNext()) {
             Map.Entry<UUID, Deque<short[]>> e = it.next();
             if (!PLAYING.contains(e.getKey())) {
-                if (e.getValue().size() < 3) continue; // небольшой запас против заиканий
+                // небольшой запас против заиканий, но короткий хвост фразы долго не держим
+                if (e.getValue().size() < 3 && WAITING.merge(e.getKey(), 1, Integer::sum) < 4) continue;
+                WAITING.remove(e.getKey());
                 PLAYING.add(e.getKey());
             }
             short[] frame = e.getValue().poll();
@@ -62,11 +68,10 @@ class Speaker {
             byte[] out = new byte[VoiceNet.SAMPLES * 2];
             while (true) {
                 int[] sum = mix();
-                if (sum == null) {
-                    Thread.sleep(10);
-                    continue;
-                }
-                for (int i = 0; i < sum.length; i++) {
+                // Устройство всегда получает данные, даже в тишине: иначе оно
+                // по кругу повторяет последний кусочек звука.
+                if (sum == null) Arrays.fill(out, (byte) 0);
+                else for (int i = 0; i < sum.length; i++) {
                     int v = Math.max(-32768, Math.min(32767, sum[i]));
                     out[i * 2] = (byte) v;
                     out[i * 2 + 1] = (byte) (v >> 8);

@@ -12,7 +12,7 @@ import java.util.*;
 public class ClientState {
     static final Net.Sync EMPTY = new Net.Sync(List.of(), List.of(), Set.of(), Map.of(), new UUID(0, 0),
             0, false, false, List.of(), false, Set.of(), Map.of(),
-            Map.of(), 0, 0);
+            Map.of(), 0, 0, List.of());
     public static Net.Sync data = EMPTY;
     public static BlockPos laptop; // null, если открыт телефон
 
@@ -29,19 +29,25 @@ public class ClientState {
     }
 
     public static void acceptPhoto(Net.Photo photo) {
-        if (photo.data().length == Net.PHOTO_BYTES) PHOTOS.put(photo.postId(), createTexture(photo.data()));
+        if (Net.isImage(photo.data())) PHOTOS.put(photo.postId(), createTexture(photo.data()));
+    }
+
+    public static void acceptVideo(Net.Video video) {
+        if (Minecraft.getInstance().screen instanceof VideoScreen screen) screen.accept(video);
     }
 
     public static ResourceLocation createTexture(byte[] rgb565) {
-        NativeImage image = new NativeImage(Net.PHOTO_W, Net.PHOTO_H, false);
-        for (int i = 0; i < Net.PHOTO_W * Net.PHOTO_H; i++) {
+        boolean old = rgb565.length == Net.OLD_BYTES;
+        int width = old ? Net.PHOTO_W : Net.IMG_W, height = old ? Net.PHOTO_H : Net.IMG_H;
+        NativeImage image = new NativeImage(width, height, false);
+        for (int i = 0; i < width * height; i++) {
             int v = (rgb565[i * 2] & 255) << 8 | (rgb565[i * 2 + 1] & 255);
             int r = v >> 11 & 31, g = v >> 5 & 63, b = v & 31;
             r = r << 3 | r >> 2;
             g = g << 2 | g >> 4;
             b = b << 3 | b >> 2;
             // NativeImage хранит цвет в порядке ABGR
-            image.setPixelRGBA(i % Net.PHOTO_W, i / Net.PHOTO_W, 0xFF000000 | b << 16 | g << 8 | r);
+            image.setPixelRGBA(i % width, i / width, 0xFF000000 | b << 16 | g << 8 | r);
         }
         return Minecraft.getInstance().getTextureManager().register("craftphone_photo", new DynamicTexture(image));
     }

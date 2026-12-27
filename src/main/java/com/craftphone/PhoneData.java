@@ -21,6 +21,7 @@ public class PhoneData extends SavedData {
         public final UUID author;
         public final String text;
         public final byte[] photo; // пустой массив, если пост без фото
+        public byte[] video = new byte[0]; // тогда photo — это обложка
         public final Set<UUID> likes = new HashSet<>();
         Post(int id, UUID author, String text, byte[] photo) {
             this.id = id;
@@ -29,6 +30,11 @@ public class PhoneData extends SavedData {
             this.photo = photo;
         }
     }
+
+    public static final int MAX_VIDEOS = 20; // чтобы мир не разрастался
+    public static final int MAX_VACANCIES = 50, MAX_OWN_VACANCIES = 5;
+    public record Vacancy(int id, UUID author, String title, String pay, String text) {}
+    public final List<Vacancy> vacancies = new ArrayList<>(); // новые в начале
 
     public record Msg(UUID from, UUID to, String text, int voiceId, byte[] voice) {}
 
@@ -89,6 +95,7 @@ public class PhoneData extends SavedData {
         wallPhotos.remove(id);
         patterns.remove(id);
         posts.removeIf(p -> p.author.equals(id));
+        vacancies.removeIf(v -> v.author().equals(id));
         posts.forEach(p -> p.likes.remove(id));
         messages.removeIf(m -> m.from().equals(id) || m.to().equals(id));
         follows.remove(id);
@@ -110,6 +117,20 @@ public class PhoneData extends SavedData {
     public void addPost(UUID author, String text, byte[] photo) {
         posts.add(0, new Post(nextId++, author, text, photo));
         while (posts.size() > MAX_POSTS) posts.remove(posts.size() - 1);
+    }
+
+    public void addVideo(UUID author, String text, byte[] thumbnail, byte[] video) {
+        addPost(author, text, thumbnail);
+        posts.get(0).video = video;
+        int count = 0;
+        for (Iterator<Post> it = posts.iterator(); it.hasNext(); ) {
+            if (it.next().video.length > 0 && ++count > MAX_VIDEOS) it.remove();
+        }
+    }
+
+    public void addVacancy(UUID author, String title, String pay, String text) {
+        vacancies.add(0, new Vacancy(nextId++, author, title, pay, text));
+        while (vacancies.size() > MAX_VACANCIES) vacancies.remove(vacancies.size() - 1);
     }
 
     public void addMessage(UUID from, UUID to, String text) {
@@ -198,10 +219,22 @@ public class PhoneData extends SavedData {
             t.putUUID("author", post.author);
             t.putString("text", post.text);
             t.putByteArray("photo", post.photo);
+            t.putByteArray("video", post.video);
             t.put("likes", uuids(post.likes));
             p.add(t);
         }
         tag.put("posts", p);
+        ListTag vl = new ListTag();
+        for (Vacancy v : vacancies) {
+            CompoundTag t = new CompoundTag();
+            t.putInt("id", v.id());
+            t.putUUID("author", v.author());
+            t.putString("title", v.title());
+            t.putString("pay", v.pay());
+            t.putString("text", v.text());
+            vl.add(t);
+        }
+        tag.put("vacancies", vl);
         ListTag m = new ListTag();
         for (Msg msg : messages) {
             CompoundTag t = new CompoundTag();
@@ -250,7 +283,14 @@ public class PhoneData extends SavedData {
             CompoundTag t = p.getCompound(i);
             Post post = new Post(t.getInt("id"), t.getUUID("author"), t.getString("text"), t.getByteArray("photo"));
             post.likes.addAll(uuids(t.getList("likes", Tag.TAG_COMPOUND)));
+            post.video = t.getByteArray("video");
             d.posts.add(post);
+        }
+        ListTag vl = tag.getList("vacancies", Tag.TAG_COMPOUND);
+        for (int i = 0; i < vl.size(); i++) {
+            CompoundTag t = vl.getCompound(i);
+            d.vacancies.add(new Vacancy(t.getInt("id"), t.getUUID("author"), t.getString("title"),
+                    t.getString("pay"), t.getString("text")));
         }
         ListTag m = tag.getList("messages", Tag.TAG_COMPOUND);
         for (int i = 0; i < m.size(); i++) {
