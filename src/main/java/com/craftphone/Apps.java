@@ -22,20 +22,14 @@ public final class Apps {
             new App("Город", "▣", 0xFF3A6A8A, 0),
             new App("Гонки", "⛟", 0xFF9A3A3A, 0),
             new App("Арканоид", "▬", 0xFF3A7A9A, 0),
-            new App("Космобой", "▲", 0xFF2A2A6A, 0, 2),
-            new App("Танки", "♜", 0xFF4A6A2A, 0, 3),
-            new App("Прыгун", "♟", 0xFF9A5A20, 0, 4),
-            // Дополнительные игры TanniaApps для ноутбука. Используют проверенные игровые экраны.
-            new App("Змейка DX", "~", 0xFF5DAA3C, 0, 2),
-            new App("2048 Deluxe", "2k", 0xFFC0623A, 0, 3),
-            new App("Сапёр Classic", "✹", 0xFF4A7A52, 0, 2),
-            new App("Тетрис DX", "▦", 0xFF6A55C2, 0, 3),
-            new App("Понг Arena", "‖", 0xFF4060A0, 0, 2),
+            new App("Космобой", "▲", 0xFF2A2A6A, 0, 5),
+            new App("Танки", "♜", 0xFF4A6A2A, 0, 8),
+            new App("Прыгун", "♟", 0xFF9A5A20, 0, 12),
     };
 
     /** Память телефона в МБ по уровням и цена перехода на следующий уровень. */
     public static final int[] STORAGE = {64, 96, 128, 192};
-    public static final int[] PRICE = {5, 10, 15}; // в марках (mk)
+    public static final int[] PRICE = {10, 20, 40}; // в марках (mk)
 
     public static final int PHOTO_MB = 4, VIDEO_MB = 16;
 

@@ -42,20 +42,10 @@ public class MazeScreen extends GameScreen {
 
     private void nextWave() {
         wave++;
-        // Выбираем только свободные клетки заранее: старый бесконечный while мог
-        // застрять, если случайные координаты постоянно попадали в стены/рядом с игроком.
-        List<double[]> spawn = new ArrayList<>();
-        for (int y = 1; y < 15; y++) {
-            for (int x = 1; x < 15; x++) {
-                double sx = x + 0.5, sy = y + 0.5;
-                if (!wall(sx, sy) && Math.hypot(sx - px, sy - py) > 4.5) {
-                    spawn.add(new double[] {sx, sy});
-                }
-            }
+        while (enemies.size() < 2 + wave) {
+            double x = 1.5 + random.nextInt(14), y = 1.5 + random.nextInt(14);
+            if (!wall(x, y) && Math.hypot(x - px, y - py) > 5) enemies.add(new Enemy(x, y));
         }
-        java.util.Collections.shuffle(spawn, random);
-        int count = Math.min(2 + wave, spawn.size());
-        for (int i = 0; i < count; i++) enemies.add(new Enemy(spawn.get(i)[0], spawn.get(i)[1]));
     }
 
     private boolean wall(double x, double y) {
@@ -122,12 +112,6 @@ public class MazeScreen extends GameScreen {
                 }
             } else if (visible(e) && random.nextInt(8) == 0) health -= 6;
         }
-        // Проверяем пустую волну каждый тик, а не только в обработчике выстрела:
-        // это исключает зависание между волнами при одновременном удалении врага.
-        if (enemies.isEmpty()) {
-            health = Math.min(100, health + 30);
-            nextWave();
-        }
     }
 
     /** Сколько клеток от каждой клетки до игрока. */
@@ -164,6 +148,10 @@ public class MazeScreen extends GameScreen {
         if (target != null && --target.hp == 0) {
             enemies.remove(target);
             kills++;
+            if (enemies.isEmpty()) {
+                health = Math.min(100, health + 30);
+                nextWave();
+            }
         }
     }
 

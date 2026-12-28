@@ -15,8 +15,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
-import java.util.UUID;
-
 public class DataCenterBlock extends Block {
     public DataCenterBlock(Properties properties) { super(properties); }
 
@@ -26,15 +24,9 @@ public class DataCenterBlock extends Block {
         PhoneData data = PhoneData.get(player.server);
         if (data.adminPlayer == null) {
             data.adminPlayer = player.getUUID();
+            data.setDirty();
             player.displayClientMessage(Component.literal("Ты владелец сети. Имя Kontibia теперь твоё"), false);
         }
-        // Сразу создаём банковский аккаунт, чтобы оплаты приложений и улучшений
-        // не исчезали, если владелец ещё не прошил своё устройство вручную.
-        if (player.getUUID().equals(data.adminPlayer) && data.findAccount(PhoneData.ADMIN_NAME) == null) {
-            UUID bank = UUID.randomUUID();
-            data.accounts.put(bank, new PhoneData.Account(PhoneData.ADMIN_NAME, player.getUUID()));
-        }
-        data.setDirty();
     }
 
     @Override

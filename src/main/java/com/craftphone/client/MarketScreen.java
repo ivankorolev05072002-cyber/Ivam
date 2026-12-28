@@ -28,11 +28,6 @@ public class MarketScreen extends PhoneScreen {
             case 10 -> new BreakoutScreen();
             case 11 -> new SpaceScreen();
             case 12 -> new TankScreen();
-            case 14 -> new SnakeScreen();
-            case 15 -> new Game2048Screen();
-            case 16 -> new MinesScreen();
-            case 17 -> new TetrisScreen();
-            case 18 -> new PongScreen();
             default -> new JumperScreen();
         };
     }
