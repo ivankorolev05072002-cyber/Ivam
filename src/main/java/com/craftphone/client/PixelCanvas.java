@@ -60,6 +60,43 @@ final class PixelCanvas {
         }
     }
 
+    /** Затемняет прямоугольник: тени и подложки интерфейса. */
+    void darken(int x, int y, int rw, int rh) {
+        for (int j = Math.max(0, y); j < Math.min(h, y + rh); j++) {
+            for (int i = Math.max(0, x); i < Math.min(w, x + rw); i++) dim(i, j);
+        }
+    }
+
+    private void dim(int x, int y) {
+        int c = data[y * w + x];
+        data[y * w + x] = 0xFF000000 | (c >> 1 & 0x7F7F7F);
+    }
+
+    /** Тень повёрнутого спрайта. */
+    void shadow(double cx, double cy, double angle, String[] art, double scale) {
+        int sw = art[0].length(), sh = art.length;
+        int r = (int) (Math.hypot(sw, sh) * scale / 2) + 1;
+        double cos = Math.cos(angle), sin = Math.sin(angle);
+        for (int y = -r; y <= r; y++) {
+            for (int x = -r; x <= r; x++) {
+                int u = (int) Math.floor((x * cos + y * sin) / scale + sw / 2.0);
+                int v = (int) Math.floor((y * cos - x * sin) / scale + sh / 2.0);
+                int px = (int) cx + x, py = (int) cy + y;
+                if (u >= 0 && v >= 0 && u < sw && v < sh && art[v].charAt(u) != '.'
+                        && px >= 0 && py >= 0 && px < w && py < h) dim(px, py);
+            }
+        }
+    }
+
+    /** Клуб дыма: половина пикселей круга серые, поэтому сквозь него видно. */
+    void smoke(int cx, int cy, int r) {
+        for (int y = -r; y <= r; y++) {
+            for (int x = -r; x <= r; x++) {
+                if (x * x + y * y <= r * r && (cx + x + cy + y & 1) == 0) set(cx + x, cy + y, 0xFF707078);
+            }
+        }
+    }
+
     void draw(GuiGraphics g, int x, int y, int dw, int dh) {
         if (texture == null) {
             texture = new DynamicTexture(new NativeImage(w, h, false));
