@@ -12,7 +12,7 @@ import net.minecraftforge.fml.loading.FMLPaths;
 
 /** «Тёмный квартал»: стелс от первого лица в ночном городе под дождём. */
 public class AlleyScreen extends ArcadeScreen {
-    private static final int VW = 288, VH = 164, SW = 384, SH = 218, N = 30, L = N * 4, S = 64;
+    private static final int VW = 288, VH = 164, SW = 576, SH = 328, N = 30, L = N * 4, S = 128;
 
     // задания: название, охранников, сколько, фонарей, рассказ, цель:
     // E улики, L разбить фонари, O оглушить, S продержаться секунд, T улики на время, G улики без тревоги
@@ -89,11 +89,14 @@ public class AlleyScreen extends ArcadeScreen {
     private final float[] light = new float[L * L];
     private final double[] depth = new double[SW];
     private final boolean[] puddle = new boolean[SW * SH];
-    private final int[][] textures = textures();
+    private int[][] textures = textures(level);
     private final List<Item> items = new ArrayList<>();
     private final List<Guard> guards = new ArrayList<>();
     private double px = 1.5, py = 1.5, angle, bob, bx, by, bdx, bdy;
     private int level, health, bottles, found, time, flying, hurt, lightning, timer;
+    // Анимация удара ножом: цель поражается в середине замаха, а не мгновенно.
+    private int attackFrame, attackCooldown;
+    private Guard attackTarget;
     private String failure = "";
     private boolean talking, crouch, running, hidden;
     private String note = "";
@@ -190,6 +193,7 @@ public class AlleyScreen extends ArcadeScreen {
             int x = 2 + r.nextInt(N - 4), y = 2 + r.nextInt(N - 4);
             if (!map[y][x]) glass[y][x] = true;
         }
+        textures = textures(level);
         items.clear();
         scatter(r, LAMP, number(3), 0);
         scatter(r, DUMPSTER, 11, 0);
@@ -247,6 +251,8 @@ public class AlleyScreen extends ArcadeScreen {
         bottles = 2;
         found = flying = hurt = time = lightning = noteTime = 0;
         hidden = false;
+        attackFrame = attackCooldown = 0;
+        attackTarget = null;
         failure = "";
         guards.clear();
         if (level >= LEVELS.length) return;
@@ -383,6 +389,21 @@ public class AlleyScreen extends ArcadeScreen {
     public void tick() {
         if (talking || health <= 0 || level >= LEVELS.length) return;
         time++;
+        if (attackCooldown > 0) attackCooldown--;
+        if (attackFrame > 0) {
+            attackFrame--;
+            if (attackFrame == 5 && attackTarget != null && !attackTarget.down
+                    && Math.hypot(attackTarget.x - px, attackTarget.y - py) < 1.7
+                    && Math.abs(wrap(Math.atan2(py - attackTarget.y, px - attackTarget.x) - attackTarget.angle)) > 1.45) {
+                attackTarget.down = true;
+                attackTarget.alert = 0;
+                say("Тихое устранение. Нож убран.");
+                Sounds.thud();
+            } else if (attackFrame == 5 && attackTarget == null) {
+                say("Промах");
+            }
+            if (attackFrame == 0) attackTarget = null;
+        }
         if (noteTime > 0) noteTime--;
         if (hurt > 0) hurt--;
         if (lightning > 0) lightning--;
@@ -478,15 +499,15 @@ public class AlleyScreen extends ArcadeScreen {
                 say(hidden ? "Ты в баке. E: вылезти" : "Тебя видят!");
             }
             Sounds.thud();
-        } else if (key == 32 && !hidden) { // пробел: оглушить сзади
+        } else if (key == 32 && !hidden && attackCooldown == 0) { // пробел: анимированный удар ножом
+            attackFrame = 10;
+            attackCooldown = 20;
+            attackTarget = null;
             for (Guard g : guards) {
-                if (g.down || g.state == 2 || Math.hypot(g.x - px, g.y - py) > 1.2) continue;
-                if (Math.abs(wrap(Math.atan2(py - g.y, px - g.x) - g.angle)) > 1.6) {
-                    g.down = true;
-                    g.alert = 0;
-                    say("Оглушён. Тихо.");
-                    Sounds.thud();
-                    return;
+                if (g.down || g.state == 2 || Math.hypot(g.x - px, g.y - py) > 1.45) continue;
+                if (Math.abs(wrap(Math.atan2(py - g.y, px - g.x) - g.angle)) > 1.45) {
+                    attackTarget = g;
+                    break;
                 }
             }
         }
@@ -494,28 +515,39 @@ public class AlleyScreen extends ArcadeScreen {
 
     // ---------- графика ----------
 
-    private static int[][] textures() {
+    private static int[][] textures(int chapter) {
         int[][] out = new int[4][S * S];
+        // Пять визуальных районов кампании: жилые кварталы, рынок, промзона,
+        // подвалы и железнодорожное депо. Геометрия остаётся совместимой с картой.
+        int zone = Math.floorMod(chapter / 4, 5);
+        int[][] palettes = {
+                {0xFF7A3C30, 0xFFE8B050, 0xFF666C74, 0xFFD83080},
+                {0xFF80513A, 0xFFFFC86A, 0xFF77705A, 0xFF42A99B},
+                {0xFF59616B, 0xFFB7A16B, 0xFF79503A, 0xFFE08038},
+                {0xFF454B58, 0xFF8DA0A8, 0xFF51545D, 0xFF8D70B8},
+                {0xFF62584D, 0xFFE0B66A, 0xFF795B43, 0xFFB84C42}
+        };
+        int[] palette = palettes[zone];
         for (int t = 0; t < 4; t++) {
             for (int v = 0; v < S; v++) {
                 for (int u = 0; u < S; u++) {
                     int n = PixelCanvas.noise(u + t * 90, v) % 8, c;
                     if (t == 2) { // ржавые ставни
-                        c = v % 6 < 2 ? 0xFF303438 : 0xFF666C74;
-                        if (PixelCanvas.noise(u / 4, v / 5) > 215) c = 0xFF7A4020;
+                        c = v % 6 < 2 ? 0xFF303438 : palette[2];
+                        if (PixelCanvas.noise(u / 4, v / 5) > 215) c = palette[0];
                     } else {
                         int brick = u + (v / 8 % 2) * 8;
-                        c = v % 8 == 0 || brick % 16 == 0 ? 0xFF484440 : t == 3 ? 0xFF5A6070 : 0xFF7A3C30;
+                        c = v % 8 == 0 || brick % 16 == 0 ? 0xFF484440 : t == 3 ? palette[3] : palette[0];
                         if (PixelCanvas.noise(brick / 16, v / 8) > 190) c = PixelCanvas.shade(c, 0.75);
                     }
                     boolean window = t == 1 && u > 14 && u < 50 && v > 8 && v < 38;
                     if (window) {
-                        c = u % 18 < 3 || v % 15 < 3 ? 0xFF181410 : 0xFFE8B050;
+                        c = u % 18 < 3 || v % 15 < 3 ? 0xFF181410 : palette[1];
                         if (Math.hypot(u - 38, v - 26) < 6 || u > 33 && u < 43 && v > 28) c = 0xFF402810;
                     }
                     if (t == 3 && v > 24 && v < 44) { // граффити
                         double wave = Math.sin(u / 4.0) * 6 + 34;
-                        if (Math.abs(v - wave) < 2) c = 0xFFD83080;
+                        if (Math.abs(v - wave) < 2) c = palette[3];
                         if (Math.abs(v - wave - 5) < 1 && u % 13 > 3) c = 0xFF30D0C0;
                     }
                     if (!window && v > 54) c = PixelCanvas.shade(c, 0.6); // сырой низ стены
@@ -738,6 +770,15 @@ public class AlleyScreen extends ArcadeScreen {
             if (!g.down) canvas.rect(SW - 94 + (int) (g.x * 3) - 1, 3 + (int) (g.y * 3), 3, 3, g.state == 2 ? 0xFFFF2020 : 0xFFC06060);
         }
         canvas.rect(SW - 95 + (int) (px * 3), 3 + (int) (py * 3), 3, 3, 0xFFFFFFFF);
+        // Нож в правой руке: несколько фаз замаха создают ощущение оружия от первого лица.
+        int swing = attackFrame > 0 ? 10 - attackFrame : 0;
+        int kx = SW - 88 + (swing < 5 ? swing * 3 : (10 - swing) * 3);
+        int ky = SH - 48 + (attackFrame > 0 ? (int) (Math.sin(swing * Math.PI / 10) * 24) : 0);
+        canvas.rect(kx + 17, ky + 12, 19, 13, 0xFF8B5637);
+        canvas.rect(kx + 21, ky + 7, 5, 10, 0xFFD5D9DE);
+        canvas.rect(kx + 25, ky + 2, 5, 9, 0xFFE9EDF2);
+        canvas.rect(kx + 30, ky - 4, 4, 9, 0xFFBFC8D2);
+        canvas.rect(kx + 15, ky + 10, 24, 3, 0xFF292D34);
     }
 
     @Override
@@ -764,7 +805,7 @@ public class AlleyScreen extends ArcadeScreen {
             for (int i = 0; i < lines.size(); i++) g.drawString(font, lines.get(i), ox + 10, y + 18 + i * 10, 0xFFFFFF);
             if (!won) g.drawString(font, "Enter ▶", ox + VW - 52, y + h - 11, 0xFF80FF80);
         }
-        String status = health <= 0 ? (failure.isEmpty() ? "Тебя поймали!" : failure) + " Enter — заново" : "F бутылка, E бак, пробел оглушить";
+        String status = health <= 0 ? (failure.isEmpty() ? "Тебя поймали!" : failure) + " Enter — заново" : "Нож: пробел сзади · F бутылка · E бак · Shift красться";
         footer(g, mx, my, status, won ? "Я прошёл «Тёмный квартал» и спас сестру!" : null);
     }
 
