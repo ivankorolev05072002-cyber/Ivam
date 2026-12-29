@@ -45,6 +45,20 @@ public class MazeScreen extends ArcadeScreen {
     private static final String END = "Архидемон рухнул, портал схлопнулся. С Земли пришёл ответ на твой сигнал: эвакуационный корабль уже на орбите. "
             + "Ты поднимаешься из «Глубины» последним. Победа! КОНЕЦ.";
     private static final Path SAVE = FMLPaths.CONFIGDIR.get().resolve("craftphone-maze.properties");
+    // монстры из крупных пикселей: левая половина, правая отражается
+    private static final String[][] ART = {
+            {"..ww........", "..www.......", "...wn..kkkkk", "....nnknnnnn", ".....knnnnnn", "....knnnnnnn", "....knyyknnn", "....knykknnn", "....knnnnnnN", "....kNkwkwkw", ".....kkrrrrr", "......kwkwkw", "..kk..kNNNNN", ".knnkknnnnnn", "knnnnnnooooo", "knnkknnnoooo", "knk..knnnooo", "wkw..knnnnnn", "w.w...kNNNNN", "......knnnk.", "......knnk..", ".....knnk...", "....kNNNk...", "...wkwkwk..."},
+            {"............", "............", "............", ".......w...w", "....w..ww..r", "....ww.rrrrr", ".....rrrrrrr", "..w.rrrrrrrr", "..wrrrrrrrrr", "..rrrrggrrrr", ".rrrrgkgrrrr", ".rrrrrrrrrrr", "rrRrrkkkkkkk", "rrRrkwkwkwkw", "rrRrkkkRRRRR", "rRRrkkRRrrrr", "rRRrkwkwkwkw", "rrRrrkkkkkkk", "rrrRrrrrrrrr", "rrk.RRRRRRRR", "rrk.rrk.....", "rrk.rrk.....", "RRk.RRk.....", "wkw.wkw....."},
+            {"............", "......kkkkkk", ".....kGGGGGG", "....kGgGGGGG", "....kGGGGGGG", "....kkkkkkkk", "....kssssSSs", "....ksrrksSs", "....kssssssS", ".....ksskkkk", "......kSSSSS", "..kkkkGGGGGG", ".kgggGGgGGGG", "kgggkGgggGGG", "kggkaaaaaaaa", "kggkAAAAAAAA", "ksskaakkkAAA", "kssk.kGGGGGn", ".kk..knnnyyn", ".....kGGGkkk", ".....kGGGk..", ".....kGGk...", "....kkkkk...", "...kkkkkk..."},
+            {"............", "........cccc", "......ccwwww", ".....cwwwwww", "....cwwwwwww", "...cwwwwwwww", "...cwkkkwwww", "...ckkbkkwww", "..cwkkkkkwww", "..cwwkkkwwww", "..cwwwwwwwkk", ".ccwwwwwwkkk", ".cwwwwwwwkkk", "ccwcwwwwwwkk", "cw.cwwwwwwww", "c..cwwwwwwww", "...ccwwwwwww", "....cwwwwwww", "....ccwwcwww", ".....cwwcwww", ".....cwc.cww", "......cc.cww", "......c...cw", "...........c"},
+            {"............", ".......kkkkk", "......kggggg", "......kgrrkg", "......kggggg", ".....akkwkwk", "....aaakkkkk", "..kkaaaggggg", ".kggaAAggggg", "kggggkgggGGg", "kgggkgggGggg", "kgGgkggggGgg", "kGGGkgGGGgGg", "kggGkggggggg", "kgggkAAAAAAy", "kkkk.kAAAAyy", "kwkwk.kggggg", ".....kggggkk", ".....kgggk..", "....kggggk..", "....kGGGGk..", "....kGGGk...", "...kAAAAAk..", "..kkkkkkkk.."},
+            {"........kkkk", "......kkPPPP", ".....kPPpppp", "....kPPppppp", "....kPpkkkkk", "....kPkkkkkk", "....kPkyykkk", "....kPkkyykk", "....kPkkkkkk", ".....kPkkkkk", "..s..kPPyPPP", ".sss.kPpyypp", ".kssPPppyypp", "..kPPPpppyyp", "....kPPppppp", "....kPpppPpp", "...kPppppPpp", "...kPpppPppp", "..kPppppPppp", "..kPpppPpppp", ".kPppppPpppp", ".kyyyyyyyyyy", "kPPPPPPPPPPP", "kkkkkkkkkkkk"},
+            {"........kkkk", ".......kaaaa", "......kaAAAA", "......krrrrr", "......kryyrr", "......kaAAAA", ".kkkk.kkkkkk", "kaaaakaaaaaa", "kaAAakaAAAAA", "kaAAakaAkkkk", "kkkkkkaAkooy", "kAAAkkaAkoyy", "kAAAk.kaAkoo", "kAAAk.kaaAAA", "kkkkk.kAAAAA", "kaaak..kkkkk", "kakak.kaaaaa", ".k.k..kaAAkk", "......kaAAk.", "......kaAAk.", ".....kaaaak.", ".....kAAAAk.", "....kaaaaaak", "....kkkkkkkk"},
+            {"..w.........", "..ww....w...", "...wwkkkkkkk", "....kpppppPP", "...kppyypppp", "...kppykppyy", "...kpppppppk", "P..kppkkkkkk", "PP.kpkwkwkwk", ".P..kkkRRRRR", ".PP..kwkwkwk", "..PPkkkkkkkk", "PPPkppppPPpp", "P..kppyyppyy", "..Pkpyyyypyy", "PPPkppyyppyy", "P.kpppppppPP", "..kpyypppyyp", "PPkyyyypyyyy", "P.kpyypppyyp", "..kppppppppp", "...kPPPPPPPP", "....kkPPPPPP", "......kkkkkk"},
+            {"ww..........", "wwn....ww...", "RwnR....wwkk", "RRwRR....krr", "RRRRRR..krrr", "RkRRRRR.kryy", "RkRRRRRkkrky", "R.kRRRkrrrrr", "R..kRkrrkwkw", "....kkrrkkkk", "..kkrrkrrkwk", ".krrrrrkrrrr", "krrrrrrrkRry", "krrRkrrrrRyy", "krRkkrrrrRyy", "krrk.krrrrRy", "kyyk.krrrrrR", "w.w..kRRRRRR", ".....krrrkkk", ".....krrrk..", "....kRRRk...", "....krrrk...", "...kkkkkk...", "..wkwkwkk..."},
+            {"............", "............", "............", "............", ".........rrr", ".......rrrrr", "......rrryyr", ".....rrrykyr", ".....rrryyrr", "....rrrrrrrr", "....rRrrrrrR", "...rrrRrrRRr", "...ryyrrrrrr", "..rrykyrrrrr", "..rryyrrrwkw", ".rrrrrrrrkkk", ".rRrrrrRrkkk", "rrrRRrrrrwkw", "rrrrrRrryyrr", "RrrrrrrrkyRR", "RRrrRRrrrrrr", ".RRRRRRRRRRR", "R.RR..RRR.RR", "............"},
+    };
+
     private static final int[][][] SPRITES = sprites();
     private static final int[][][] WALLS = walls();
 
@@ -253,12 +267,12 @@ public class MazeScreen extends ArcadeScreen {
         int blocked = Math.min(armor, amount / 2);
         armor -= blocked;
         health -= amount - blocked;
+        if (health <= 0) Sounds.lose();
+        else if (hurt == 0) Sounds.hurt();
         hurt = 4;
-        MazeAudio.play(MazeAudio.HIT);
     }
 
     private void fire(Thing from, int kind, double a, double speed) {
-        if (from.kind <= NEST) MazeAudio.play(MazeAudio.MONSTER_SHOT);
         Thing f = new Thing(from.x, from.y, kind);
         f.dx = Math.cos(a) * speed;
         f.dy = Math.sin(a) * speed;
@@ -266,8 +280,8 @@ public class MazeScreen extends ArcadeScreen {
     }
 
     private void explode(double x, double y) {
-        MazeAudio.play(MazeAudio.EXPLOSION);
         born.add(new Thing(x, y, BOOM));
+        Sounds.boom();
         born.get(born.size() - 1).wait = 8;
         for (Thing t : things) {
             if ((monster(t) || t.kind == BARREL) && t.hp > 0 && Math.hypot(t.x - x, t.y - y) < 2.2) {
@@ -283,6 +297,7 @@ public class MazeScreen extends ArcadeScreen {
         boolean see = d < 14 && sees(t);
         if (see || t.hurt > 0 || monsters() <= 5 || goal() == 'S') t.awake = true;
         if (!t.awake) return;
+        if (see && t.wait == 1 && t.kind != NEST) Sounds.monster(t.kind);
         t.wait++;
         if (t.kind == NEST) {
             if (t.wait % 130 == 0 && monsters() < 40 && d < 14) born.add(awake(t.x, t.y, random.nextInt(3) == 0 ? HOUND : IMP));
@@ -353,6 +368,7 @@ public class MazeScreen extends ArcadeScreen {
         if (!wall(nx, py)) px = nx;
         if (!wall(px, ny)) py = ny;
         if (go != 0 || side != 0) bob += 0.5;
+        if ((go != 0 || side != 0) && time % 8 == 0) Sounds.step();
         if (held(32, 32)) shoot();
         for (int y = -4; y <= 4; y++) for (int x = -4; x <= 4; x++) { // разведанное на карте
             int a = (int) px + x, b = (int) py + y;
@@ -391,8 +407,8 @@ public class MazeScreen extends ArcadeScreen {
             if (t.hp > 0) continue;
             if (t.kind == BARREL) explode(t.x, t.y);
             if (monster(t)) {
-                MazeAudio.play(MazeAudio.MONSTER_DEATH);
                 kills++;
+                Sounds.monster(t.kind);
                 total++;
                 if (t.kind != NEST && random.nextInt(5) == 0) born.add(new Thing(t.x, t.y, AMMO));
             }
@@ -413,7 +429,7 @@ public class MazeScreen extends ArcadeScreen {
             ammo[4] += level >= 11 ? 3 : 0;
         } else if (t.kind == CARD) found++;
         else return;
-        MazeAudio.play(MazeAudio.PICKUP);
+        Sounds.pickup();
         t.hp = 0;
     }
 
@@ -435,9 +451,9 @@ public class MazeScreen extends ArcadeScreen {
             for (Thing t : things) if (t.kind == EXIT && Math.hypot(t.x - px, t.y - py) < 0.8) done = true;
         }
         if (done) {
-            MazeAudio.play(MazeAudio.LEVEL_CLEAR);
             level++;
             save();
+            Sounds.win();
             start();
         }
     }
@@ -445,8 +461,8 @@ public class MazeScreen extends ArcadeScreen {
     private void shoot() {
         if (talking || health <= 0 || level >= LEVELS.length || flash > 0 || ammo[gun] <= 0) return;
         flash = new int[] {7, 16, 2, 5, 18}[gun];
-        MazeAudio.play(gun);
         if (gun > 0) ammo[gun]--;
+        Sounds.shot(gun);
         Thing me = new Thing(px, py, gun == 4 ? ROCKET : PLASMA);
         if (gun >= 3) {
             fire(me, me.kind, angle, gun == 4 ? 0.3 : 0.45);
@@ -514,115 +530,50 @@ public class MazeScreen extends ArcadeScreen {
         }
     }
 
+    private static int pixel(char c) {
+        return switch (c) {
+            case 'k' -> 0xFF100C10;
+            case 'w' -> 0xFFF4F0E0;
+            case 'r' -> 0xFFD02828;
+            case 'R' -> 0xFF781418;
+            case 'g' -> 0xFF58B048;
+            case 'G' -> 0xFF2C6830;
+            case 'b' -> 0xFF4A80E0;
+            case 'c' -> 0xFF68B8E0;
+            case 'y' -> 0xFFFFD838;
+            case 'o' -> 0xFFF08020;
+            case 's' -> 0xFFC8D090;
+            case 'S' -> 0xFF808858;
+            case 'n' -> 0xFFB06830;
+            case 'N' -> 0xFF683818;
+            case 'a' -> 0xFFA8B0BC;
+            case 'A' -> 0xFF586070;
+            case 'p' -> 0xFFC84890;
+            case 'P' -> 0xFF602870;
+            default -> 0;
+        };
+    }
+
+    private static int[] monsterSprite(int kind, int step) {
+        int[] p = new int[S * S];
+        String[] art = ART[kind];
+        for (int y = 0; y < S; y++) {
+            for (int x = 0; x < S; x++) {
+                int u = x * 24 / S, v = y * 24 / S;
+                if (step != 0 && v >= 19 && u >= 12) v = Math.min(23, v + 1); // шаг правой ногой
+                p[y * S + x] = pixel(art[v].charAt(u < 12 ? u : 23 - u));
+            }
+        }
+        if (kind == GHOST) for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) {
+            if ((x / 2 + y / 2 & 3) == 0) p[y * S + x] = 0;
+        }
+        return p;
+    }
+
     private static int[] sprite(int kind, int step) {
-        if (kind <= NEST) return creatureSprite(kind, step);
+        if (kind <= NEST) return monsterSprite(kind, step);
         int[] p = new int[S * S];
         switch (kind) {
-            case IMP -> {
-                legs(p, step, 4, 44, 8, 0xFF7A4424);
-                oval(p, 32, 36, 14, 14, 0xFFA86030);
-                oval(p, 14, 36 + step, 5, 13, 0xFF96522A);
-                oval(p, 50, 40 - step, 5, 13, 0xFF96522A);
-                oval(p, 32, 18, 12, 11, 0xFFB06834);
-                horns(p, 12, 7, 9);
-                eyes(p, 15, 3, 0xFFFFE030);
-                teeth(p, 23, 12);
-            }
-            case HOUND -> {
-                for (int i = 0; i < 4; i++) box(p, 10 + i * 13, 46, 6, 17 - (i % 2 == 0 ? step : 4 - step), 0xFF6A2030);
-                oval(p, 32, 42, 24, 12, 0xFFA83848);
-                oval(p, 32, 38, 15, 14, 0xFFC04858);
-                for (int i = 0; i < 5; i++) box(p, 20 + i * 6, 22 + Math.abs(i - 2) * 2, 3, 6, 0xFFE8DCC0);
-                eyes(p, 32, 4, 0xFF60FF60);
-                teeth(p, 41, 20);
-            }
-            case SOLDIER -> {
-                legs(p, step, 2, 42, 9, 0xFF3A4A2C);
-                box(p, 20, 24, 24, 20, 0xFF5A7040);
-                box(p, 24, 28, 16, 10, 0xFF404830);
-                oval(p, 32, 16, 9, 10, 0xFF80A078);
-                oval(p, 32, 11, 11, 7, 0xFF4A5A38);
-                eyes(p, 16, 2, 0xFFFF3020);
-                box(p, 14, 32, 30, 7, 0xFF30343C);
-                box(p, 16, 38, 6, 10, 0xFF30343C);
-                box(p, 44, 26, 6, 14, 0xFF5A7040);
-            }
-            case GHOST -> {
-                oval(p, 32, 28, 17, 20, 0xFF90C8E8);
-                for (int y = 40; y < 62; y++) {
-                    int w = (62 - y) * 3 / 4, wave = (int) (Math.sin(y / 3.0 + step) * 3);
-                    box(p, 32 - w + wave, y, w * 2 + 1, 1, 0xFF6090C0);
-                }
-                for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) { // полупрозрачность сеткой
-                    if ((x + y & 3) == 0) p[y * S + x] = 0;
-                }
-                oval(p, 25, 24, 4, 6, 0xFF101830);
-                oval(p, 39, 24, 4, 6, 0xFF101830);
-                oval(p, 32, 37, 5, 6, 0xFF101830);
-            }
-            case BRUTE -> {
-                legs(p, step, 3, 46, 12, 0xFF2A5A2C);
-                oval(p, 32, 34, 22, 18, 0xFF4A9048);
-                oval(p, 9, 38 + step, 9, 15, 0xFF3C7A3A);
-                oval(p, 55, 42 - step, 9, 15, 0xFF3C7A3A);
-                box(p, 16, 42, 32, 5, 0xFF585C66);
-                box(p, 28, 41, 8, 7, 0xFFF0C030);
-                oval(p, 32, 15, 10, 9, 0xFF5AA050);
-                eyes(p, 12, 2, 0xFFFF4020);
-                teeth(p, 19, 12);
-            }
-            case MAGE -> {
-                for (int y = 26; y < 63; y++) box(p, 32 - (y - 14) / 2, y, y - 14, 1, y % 9 < 2 ? 0xFFD0A030 : 0xFF5A2878);
-                oval(p, 32, 18, 12, 13, 0xFF45205C);
-                oval(p, 32, 20, 8, 8, 0xFF180818);
-                eyes(p, 17 + step / 4, 1, 0xFFE060FF);
-                box(p, 50, 12, 3, 50, 0xFF8A5A30);
-                oval(p, 51, 10, 6 + step / 2.0, 6 + step / 2.0, 0xFFE060FF);
-            }
-            case GUARD -> {
-                legs(p, step, 4, 42, 13, 0xFF505868);
-                box(p, 13, 20, 38, 26, 0xFF8890A0);
-                box(p, 22, 26, 20, 14, 0xFF404858);
-                oval(p, 32, 33, 6, 6, 0xFFFF9020);
-                for (int side = 0; side < 2; side++) {
-                    box(p, side * 49, 24, 15, 20, 0xFF687080);
-                    oval(p, 7 + side * 50, 46, 6, 6, 0xFF202428);
-                }
-                box(p, 22, 4, 20, 17, 0xFF787F90);
-                box(p, 25, 10, 14, 5, 0xFFFF2020);
-            }
-            case QUEEN -> {
-                for (int i = 0; i < 3; i++) {
-                    box(p, 2 + i * 6, 30 + i * 9 + step, 16, 4, 0xFF5A2040);
-                    box(p, 46 - i * 6, 30 + i * 9 + 4 - step, 16, 4, 0xFF5A2040);
-                }
-                oval(p, 32, 46, 22, 17, 0xFF8A3060);
-                for (int i = 0; i < 6; i++) oval(p, 18 + i % 3 * 14, 42 + i / 3 * 11, 5, 5, 0xFFD8E060);
-                oval(p, 32, 22, 15, 14, 0xFFB04880);
-                horns(p, 14, 6, 13);
-                for (int i = 0; i < 3; i++) eyes(p, 15 + i * 6, 2 + i % 2 * 4, 0xFFFFF040);
-                teeth(p, 33, 18);
-            }
-            case LORD -> {
-                for (int i = 0; i < 26; i++) { // крылья
-                    box(p, i / 2, 8 + i, 4, 26 - i / 2, 0xFF4A0C18);
-                    box(p, 60 - i / 2, 8 + i, 4, 26 - i / 2, 0xFF4A0C18);
-                }
-                legs(p, step, 3, 44, 11, 0xFF40101C);
-                oval(p, 32, 34, 17, 17, 0xFFB01820);
-                oval(p, 32, 36, 7, 8, 0xFFFFB020);
-                oval(p, 12, 38 + step, 6, 13, 0xFF901018);
-                oval(p, 52, 40 - step, 6, 13, 0xFF901018);
-                oval(p, 32, 15, 11, 11, 0xFFC02028);
-                horns(p, 10, 8, 11);
-                eyes(p, 11, 2, 0xFFFFF040);
-                teeth(p, 19, 14);
-            }
-            case NEST -> {
-                oval(p, 32, 50, 26 + step / 2.0, 14, 0xFF6A1830);
-                oval(p, 32, 40, 16 + step / 2.0, 18 + step / 2.0, 0xFFA02848);
-                for (int i = 0; i < 5; i++) oval(p, 18 + i * 7, 34 + (i % 2) * 14, 3, 3, 0xFFFFD040);
-            }
             case MED -> {
                 box(p, 20, 46, 24, 16, 0xFFE8E8E8);
                 box(p, 29, 48, 6, 12, 0xFFD82020);
@@ -670,107 +621,6 @@ public class MazeScreen extends ArcadeScreen {
                 oval(p, 30, 32, 17, 17, 0xFFFFB020);
                 oval(p, 34, 30, 8, 8, 0xFFFFF8C0);
             }
-        }
-        return p;
-    }
-
-    /**
-     * Настоящие пиксельные спрайты монстров: каждый символ — отдельный пиксель
-     * исходного рисунка 16x16, увеличенный nearest-neighbour до 64x64.
-     * Тени, блики, броня и лица нарисованы пиксельными кластерами, а не овалами.
-     */
-    private static int[] creatureSprite(int kind, int step) {
-        final String[][] art = {
-            { // IMP — рогатый бес
-                "......DDDD......",".....DMMMD.....","....DMLLLMD....","...DDMEEEMDD...","...DMLTTT LMD..",
-                "...DMMMMMMMD...","....DMMMMMD....","...DMMDDMMD....","..DMMMD DMMMD..","..DMMMD DMMMD..",
-                "...DMMMDMMD....","....DMMMMMD....","...DDMDDMDD....","..DD.DD..DD.DD..","..DD......DD...","................"
-            },
-            { // HOUND — четырёхлапая пасть
-                "................","......DD........",".....DMMDD......","....DMLLMMDD....","...DDMEEEMMMD...","..DMMMMMMMMMMD..",
-                ".DMMMMMTTTMMMMMD","DMMMMMMTTTMMMMMMD","DMMMMMMMMMMMMMMMD","..DMMMMMMMMMMMD..","...DDMMMMMMMDD...",
-                "..DD.DMMD.DMMD...","..DD.DMMD.DMMD...","..D...DD...D.....","................","................"
-            },
-            { // SOLDIER — заражённый солдат
-                "......DDDD......",".....DMMMMD.....","....DMLLLLMD....","....DMEEMEMD....",".....DMMMMD.....",
-                "...DDDAAAADDD...","..DMMDAAAAD MMD..","..DMMMMMMMMMMD..","...DMMDDDDMMD....","....DMMDDMMD.....",
-                "...DMM....MMD....","...DMM....MMD....","...DD......DD....","..DDD......DDD...","................","................"
-            },
-            { // GHOST — парящий призрак
-                ".......DD.......",".....DDMMDD.....","....DMMMMMMD....","...DMMEEE MMMD...","...DMMDDDDMMD...","...DMMMMMMMMMD..",
-                "...DMMMMMMMMMD..","....DMMMMMMMD...",".....DMMMMMD....",".....DMMMMMD....","....DMMMDMMMD...","...DMM..D..MMD...",
-                "..DMM...D...MMD..",".DD....DDD....DD.","................","................"
-            },
-            { // BRUTE — массивный мутант
-                ".......DD.......",".....DDMMDD.....","....DMMMMMMD....","...DMMEEE MMMD...","..DMMMMMMMMMMMD..",
-                ".DMMMMMMMMMMMMMD.","DMMMMDDMMMMDDMMMMD","DMMMD..MMMM..DMMMD","DMMMMMMMMMMMMMMMD","..DMMMMMMMMMMMMD..",
-                "...DMMDDDDMMMD....","..DDMM....MMDD....","..DDMM....MMDD....",".DDD..........DDD.","................","................"
-            },
-            { // MAGE — демон-колдун
-                ".......DD.......","......DTTD......",".....DMMMMD.....","....DDMEE MDD....","...DMMMMMMMMMD...","..DMMMMMMMMMMMD..",
-                "...DMMDDDDMMMD...","....DMMMMMMMD....",".....DMMMMMD.....","....DMMMMMMMMD...","...DMM.....MMMD..",
-                "..DMM.......MMMD.","..DD.........DD..","...........DD.....","..........DLED....","..........DDD....."
-            },
-            { // GUARD — бронированный страж
-                ".....DDDDDD......","....DMMMMMMMD....","...DMMEEEE MMMD...","...DMMMMMMMMMD...","..DAAAAAAAAAA D..",
-                ".DAAMMDAAAAMM AAD.","DAAAMMDAAAAMM AAAD","DAAAAAAAAAAAAAAAD","..DAADDDDDDAAD....","...DAAMMAMM AAD....",
-                "...DMM....MMD.....","...DMM....MMD.....","..DDDD....DDDD....","..DD........DD....","................","................"
-            },
-            { // QUEEN — многоглазая матка
-                "....DD....DD.....","...DMMDDDDMM D....","..DMMMMMMMMMMD...","..DMMEEMMEE MMD...","...DMMMMMMMMMD....",
-                "..DDMMMMMMMMMDD..",".DMMMMMMMMMMMMMD.","DMMMMEEMMMEEMMMMMD","DMMMMMMMMMMMMMMMMD",".DMMMMMMMMMMMMMMD.",
-                "..DMMMMMMMMMMMMD..","...DMMDDDDMMMD....","..DDMM....MMDD....",".DDD........DDD...","..DD..........DD..","................"
-            },
-            { // LORD — крылатый архидемон
-                "DD...DDDDDD...DD","DMD.DMMMMMMD.DMD","DMMDDMEEEMMDDMMD","DMMMMMMMMMMMMMMD","DDMMMMMMMMMMMDD.",
-                "..DMMMMMMMMMMD...","...DMMDDDDMMD....","..DMMMMMMMMMMMD..",".DMMMMMMMMMMMMMD.","DMMMDMMMMMMMDMMMMD",
-                "DMM..DMMMMMD..MMMD",".....DMM..MMD......","....DMM....MMD.....","...DDD......DDD....","..DDD........DDD...","................"
-            },
-            { // NEST — пульсирующее гнездо
-                "................",".....DDDDDD......","...DDMMMMMMDD....","..DMMMMMMMMMMD...","..DMMDDMMDDMMMD..",
-                ".DMMMMMMMMMMMMMD.","DMMMDMMMMMMMDMMMD","DMMMDMEE MMDMMDMMD","DMMMMMMMMMMMMMMMD","..DMMDDMMMMDDMMD..",
-                "...DMMMMMMMMMMD...","....DDMMMMMMDD....","..DD..DMMMMD..DD..",".DD....DDDD....DD.","................","................"
-            }
-        };
-        // Рисунки выше используют только символы палитры; пробелы нормализуем в прозрачность.
-        String[] rows = art[kind];
-        int[] p = new int[S * S];
-        int[][] palettes = {
-            {0xFF241018,0xFF783B24,0xFFB96B38,0xFFFFD34E,0xFFF4E7C8,0xFF4A211C,0xFF000000},
-            {0xFF260D18,0xFF76283A,0xFFBC4B5A,0xFF65FF64,0xFFFFE6CC,0xFF401020,0xFF000000},
-            {0xFF172018,0xFF405A35,0xFF78975C,0xFFFF4B36,0xFFB7C7A0,0xFF252A20,0xFF000000},
-            {0xFF15243C,0xFF426F9A,0xFF9BD9F0,0xFFB8F8FF,0xFFE9FFFF,0xFF263D64,0xFF000000},
-            {0xFF102818,0xFF36783A,0xFF69B85C,0xFFFF573D,0xFFE4F2C8,0xFF243E28,0xFF000000},
-            {0xFF1C1028,0xFF4C286C,0xFF8A55B0,0xFFE878FF,0xFFF3D8FF,0xFF32184C,0xFF000000},
-            {0xFF202630,0xFF586575,0xFFA8B5C4,0xFFFFA52E,0xFFFFE0A0,0xFF394452,0xFF000000},
-            {0xFF2C1024,0xFF702448,0xFFB84F7D,0xFFFFF05A,0xFFFFE6B0,0xFF49152F,0xFF000000},
-            {0xFF200810,0xFF651421,0xFFB52B35,0xFFFFD34A,0xFFFFE8B8,0xFF3B0C18,0xFF000000},
-            {0xFF260D20,0xFF70203F,0xFFB63D65,0xFFFFD84D,0xFFFFE9B5,0xFF40142C,0xFF000000}
-        };
-        String keys = "DML E T A";
-        // Уплотнённая палитра: D=тень, M=основа, L=свет, E=глаза, T=зубы, A=броня.
-        int[] colors = palettes[kind];
-        for (int y = 0; y < 16; y++) {
-            for (int x = 0; x < 16; x++) {
-                char ch = x < rows[y].length() ? rows[y].charAt(x) : '.';
-                int ci = switch (ch) {
-                    case 'D' -> 0; case 'M' -> 1; case 'L' -> 2; case 'E' -> 3;
-                    case 'T' -> 4; case 'A' -> 5; default -> -1;
-                };
-                if (ci < 0) continue;
-                int yy = y;
-                if ((kind == IMP || kind == HOUND || kind == SOLDIER || kind == BRUTE) && y >= 11 && y <= 14)
-                    yy += ((x + step) % 4 < 2) ? step / 2 : 0;
-                int color = colors[ci];
-                for (int py = yy * 4; py < Math.min(S, (yy + 1) * 4); py++)
-                    for (int px = x * 4; px < (x + 1) * 4; px++) p[py * S + px] = color;
-            }
-        }
-        // Несколько чётких бликов, чтобы объём читался даже на маленьком экране.
-        for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) {
-            int c = p[y * S + x];
-            if (c != 0 && ((x + y * 3 + kind * 7) % 29 == 0))
-                p[y * S + x] = PixelCanvas.shade(c, 1.22);
         }
         return p;
     }
@@ -872,7 +722,7 @@ public class MazeScreen extends ArcadeScreen {
             double fog = Math.max(0.12, 1 - d * 0.075) * (side ? 0.72 : 1) * light;
             for (int y = Math.max(0, (SH - h) / 2); y < Math.min(SH, (SH + h) / 2); y++) {
                 int v = (int) ((y - (SH - h) / 2.0) * S / h) & (S - 1);
-                canvas.data[y * SW + x] = PixelCanvas.shade(texture[v * S + u], fog);
+                canvas.data[y * SW + x] = PixelCanvas.shade(texture[(v & ~1) * S + (u & ~1)], fog);
             }
         }
         things.sort(Comparator.comparingDouble(t -> -Math.hypot(t.x - px, t.y - py)));

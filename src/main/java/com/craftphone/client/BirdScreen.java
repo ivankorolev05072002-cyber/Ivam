@@ -35,6 +35,7 @@ public class BirdScreen extends GameScreen {
         if (over) return;
         started = true;
         speed = -4.2f;
+        Sounds.blip(350, 700, 0.12);
     }
 
     @Override
@@ -44,22 +45,33 @@ public class BirdScreen extends GameScreen {
         y += speed;
         pipeX -= 3;
         if (pipeX + PIPE < 0) newPipe();
-        if (pipeX + PIPE < BIRD_X && pipeX + PIPE + 3 >= BIRD_X) score++;
+        if (pipeX + PIPE < BIRD_X && pipeX + PIPE + 3 >= BIRD_X) {
+            score++;
+            Sounds.blip(1000, 1500, 0.12);
+        }
         boolean atPipe = pipeX < BIRD_X + 8 && pipeX + PIPE > BIRD_X;
-        if (y < 0 || y + 8 > SIZE || atPipe && (y < gapY || y + 8 > gapY + GAP)) over = true;
+        if (y < 0 || y + 8 > SIZE || atPipe && (y < gapY || y + 8 > gapY + GAP)) {
+            over = true;
+            Sounds.lose();
+        }
     }
 
     @Override
     protected void content(GuiGraphics g, int mx, int my) {
         int ox = left + (W - SIZE) / 2, oy = top + 24;
-        g.fill(ox, oy, ox + SIZE, oy + SIZE, 0xFF12314A);
+        for (int i = 0; i < 8; i++) g.fill(ox, oy + i * 20, ox + SIZE, oy + i * 20 + 20, Pix.shade(0xFF4A98D8, 0.75 + i * 0.07));
+        Pix.cloud(g, ox + 14, oy + 18);
+        Pix.cloud(g, ox + 100, oy + 50);
         int x1 = ox + Math.max(0, pipeX), x2 = ox + Math.min(SIZE, pipeX + PIPE);
-        if (x2 > x1) {
-            g.fill(x1, oy, x2, oy + gapY, 0xFF5DAA3C);
-            g.fill(x1, oy + gapY + GAP, x2, oy + SIZE, 0xFF5DAA3C);
+        if (x2 - x1 > 3) {
+            Pix.block(g, x1, oy, x2 - x1, gapY, 0xFF4CA838);
+            Pix.block(g, x1, oy + gapY - 8, x2 - x1, 8, 0xFF62C048);
+            Pix.block(g, x1, oy + gapY + GAP, x2 - x1, SIZE - gapY - GAP, 0xFF4CA838);
+            Pix.block(g, x1, oy + gapY + GAP, x2 - x1, 8, 0xFF62C048);
         }
         int by = oy + Math.max(0, Math.min(SIZE - 8, (int) y));
-        g.fill(ox + BIRD_X, by, ox + BIRD_X + 8, by + 8, 0xFFFFD84A);
+        Pix.art(g, new String[] {"...kkk...", ".kyyywwk.", "kyyyywkk.", speed < 0 ? "kwwyyyyoo" : "kyyyyyyoo",
+                speed < 0 ? "kyyyyyooo" : "kwwyyyooo", ".kyyyyk..", "..kkkk..."}, ox + BIRD_X, by, 1);
         hit(ox, oy, SIZE, SIZE, this::flap, null);
         if (!started) g.drawCenteredString(font, "Пробел или клик", left + W / 2, oy + 40, 0xFFFFFF);
         footer(g, mx, my, (over ? "Конец игры! " : "") + "Счёт: " + score,

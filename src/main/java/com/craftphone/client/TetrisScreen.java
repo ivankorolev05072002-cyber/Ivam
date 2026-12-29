@@ -39,6 +39,7 @@ public class TetrisScreen extends GameScreen {
         px = COLS / 2 - 1;
         py = 0;
         over = !fits(piece, px, py);
+        if (over) Sounds.lose();
     }
 
     private boolean fits(int[][] cells, int x, int y) {
@@ -64,6 +65,7 @@ public class TetrisScreen extends GameScreen {
             if (fits(turned, px + shift, py)) {
                 for (int i = 0; i < 4; i++) piece[i] = turned[i];
                 px += shift;
+                Sounds.blip(600, 800, 0.12);
                 return;
             }
         }
@@ -83,6 +85,7 @@ public class TetrisScreen extends GameScreen {
             y++; // эту строку проверяем ещё раз
         }
         score += lines * lines * 100;
+        if (lines > 0) Sounds.win(); else Sounds.thud();
         spawn();
     }
 
@@ -95,6 +98,7 @@ public class TetrisScreen extends GameScreen {
     protected void content(GuiGraphics g, int mx, int my) {
         int ox = left + (W - COLS * CELL) / 2, oy = top + 22;
         g.fill(ox, oy, ox + COLS * CELL, oy + ROWS * CELL, 0xFF10151F);
+        for (int x = 1; x < COLS; x++) g.fill(ox + x * CELL, oy, ox + x * CELL + 1, oy + ROWS * CELL, 0xFF1C2434);
         for (int y = 0; y < ROWS; y++) {
             for (int x = 0; x < COLS; x++) if (field[y][x] != 0) cell(g, ox, oy, x, y, field[y][x]);
         }
@@ -104,7 +108,7 @@ public class TetrisScreen extends GameScreen {
     }
 
     private void cell(GuiGraphics g, int ox, int oy, int x, int y, int color) {
-        g.fill(ox + x * CELL + 1, oy + y * CELL + 1, ox + (x + 1) * CELL, oy + (y + 1) * CELL, color);
+        Pix.block(g, ox + x * CELL, oy + y * CELL, CELL, CELL, color);
     }
 
     @Override

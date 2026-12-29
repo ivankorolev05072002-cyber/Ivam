@@ -143,6 +143,7 @@ public class CityScreen extends ArcadeScreen {
     private boolean talking;
     private int step, done, timer, arrest, flash;
     private boolean busted;
+    private int heard = 100; // здоровье на прошлом такте, чтобы озвучить урон
     private Thing runner;
 
     public CityScreen() {
@@ -186,7 +187,7 @@ public class CityScreen extends ArcadeScreen {
         px = py = 6 * T + 8;
         angle = speed = 0;
         wanted = cooldown = gun = time = arrest = flash = step = done = 0;
-        health = 100;
+        health = heard = 100;
         busted = false;
         car = boss = runner = null;
         ammo[0] = 120;
@@ -271,7 +272,8 @@ public class CityScreen extends ArcadeScreen {
             step = 0;
             talking = true;
             save();
-        }
+            Sounds.win();
+        } else Sounds.pickup();
         startStep();
     }
 
@@ -392,6 +394,7 @@ public class CityScreen extends ArcadeScreen {
     private void shoot() {
         if (cooldown > 0 || ammo[gun] <= 0) return;
         ammo[gun]--;
+        Sounds.shot(gun == 0 ? 0 : gun == 1 ? 2 : 4);
         cooldown = gun == 0 ? 6 : gun == 1 ? 2 : 14;
         Thing b = new Thing(px, py, 18, gun);
         b.angle = angle;
@@ -400,6 +403,7 @@ public class CityScreen extends ArcadeScreen {
 
     private void explode(double x, double y) {
         booms.add(new Thing(x, y, 12, 0));
+        if (Math.hypot(px - x, py - y) < 300) Sounds.boom();
         puff(x, y, 30, 0); // искры
         puff(x, y, 18, 1); // дым
         people.removeIf(t -> near(t, x, y, 30) && cash.add(new Thing(t.x, t.y, 1, 0)));
@@ -519,10 +523,25 @@ public class CityScreen extends ArcadeScreen {
 
     @Override
     public void tick() {
-        if (talking || health <= 0) return;
+        if (talking) return;
+        if (health <= 0) {
+            if (heard > 0) Sounds.lose();
+            heard = 0;
+            return;
+        }
         time++;
+        if (health < heard) {
+            if (health <= 0) Sounds.lose();
+            else if (time % 4 == 0 || heard - health > 10) Sounds.hurt();
+        }
+        heard = health;
+        if (wanted > 0 && time % 30 == 0 && police.stream().anyMatch(p -> near(p, px, py, 180))) Sounds.siren();
         if (cooldown > 0) cooldown--;
         drive();
+        if (time % 12 == 0) {
+            if (car != null && Math.abs(speed) > 1) Sounds.engine(Math.abs(speed));
+            else if (car == null && (held(87, 265) || held(83, 264) || held(65, 263) || held(68, 262))) Sounds.step();
+        }
         effects();
         if (held(32, 32)) shoot();
         for (Iterator<Thing> it = bullets.iterator(); it.hasNext(); ) {
@@ -569,12 +588,14 @@ public class CityScreen extends ArcadeScreen {
         cash.removeIf(t -> {
             if (!near(t, px, py, 12)) return false;
             money += 25;
+            Sounds.pickup();
             return true;
         });
         pickups.removeIf(t -> {
             if (!near(t, px, py, 12)) return false;
             if (t.kind == 0) health = Math.min(100, health + 35); // аптечка
             else ammo[t.kind] += t.kind == 1 ? 60 : 5;
+            Sounds.pickup();
             return true;
         });
         booms.removeIf(t -> --t.hp <= 0);
@@ -630,6 +651,7 @@ public class CityScreen extends ArcadeScreen {
             cars.add(car);
             car = null;
             speed = 0;
+            Sounds.car();
             return;
         }
         for (Thing c : cars) {
@@ -639,6 +661,7 @@ public class CityScreen extends ArcadeScreen {
                 px = car.x;
                 py = car.y;
                 angle = car.angle;
+                Sounds.car();
                 return;
             }
         }

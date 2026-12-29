@@ -4,7 +4,7 @@ license="MIT"
 
 [[mods]]
 modId="craftphone"
-version="2.6.0"
+version="3.0.0"
 displayName="CraftPhone"
 description="Телефон с соцсетью, сообщениями и мини-играми"
 

@@ -6,7 +6,15 @@ import java.util.List;
 import net.minecraft.client.gui.GuiGraphics;
 
 public class PairsScreen extends GameScreen {
-    private static final String SIGNS = "♠♣♥♦★☀♪☂";
+    private static final String[][] ICONS = { // сердце, меч, алмаз, яблоко, гриб, звезда, крипер, монета
+            {".rr..rr.", "rwrrrrrr", "rrrrrrrr", "rrrrrrrr", ".rrrrrr.", "..rrrr..", "...rr..."},
+            {"......ww", ".....waw", "....waw.", "n..waw..", ".nwaw...", "..nn....", ".nnnn...", "nn..n..."},
+            {"..bbbb..", ".bwwbbb.", "bwbbbbbb", "bbbbbbbb", ".bbbbbb.", "..bbbb..", "...bb..."},
+            {"....n...", "...ng...", ".rrnrrr.", "rwrrrrrr", "rrrrrrrr", ".rrrrrr.", "..r..r.."},
+            {"..rrrr..", ".rwwrrr.", "rrwwrwwr", "rrrrrwwr", "..ssss..", "..skks..", "..ssss.."},
+            {"...yy...", "...yy...", "yyyyyyyy", ".yywyyy.", "..yyyy..", ".yy..yy.", ".y....y."},
+            {"gggggggg", "gkkggkkg", "gkkggkkg", "gggkkggg", "ggkkkkgg", "ggkkkkgg", "ggkggkgg"},
+            {"..yyyy..", ".yooooy.", "yoyyoooy", "yoyoooyy", "yooooyoy", ".yooooy.", "..yyyy.."}};
     private final List<Integer> cards = new ArrayList<>();
     private final boolean[] found = new boolean[16];
     private int first, second, wait, moves, left16;
@@ -29,6 +37,7 @@ public class PairsScreen extends GameScreen {
 
     private void pick(int i) {
         if (wait > 0 || found[i] || i == first) return;
+        Sounds.blip(600, 900, 0.12);
         if (first < 0) {
             first = i;
             return;
@@ -39,6 +48,7 @@ public class PairsScreen extends GameScreen {
             found[first] = found[second] = true;
             left16 -= 2;
             first = second = -1;
+            if (left16 == 0) Sounds.win(); else Sounds.blip(900, 1600, 0.2);
         } else wait = 15;
     }
 
@@ -52,8 +62,10 @@ public class PairsScreen extends GameScreen {
         for (int i = 0; i < 16; i++) {
             int x = left + 14 + i % 4 * 38, y = top + 26 + i / 4 * 38, index = i;
             boolean open = found[i] || i == first || i == second;
-            g.fill(x, y, x + 34, y + 34, open ? 0xFF3A4766 : 0xFFA04878);
-            if (open) g.drawCenteredString(font, String.valueOf(SIGNS.charAt(cards.get(i))), x + 17, y + 13, 0xFFFFFF);
+            Pix.block(g, x, y, 34, 34, open ? 0xFF3A4766 : 0xFFA04878);
+            if (open) Pix.art(g, ICONS[cards.get(i)], x + 5, y + 5, 3);
+            else Pix.art(g, new String[] {"...yy...", "..y..y..", ".....y..", "....y...", "...yy...", "........",
+                    "...yy..."}, x + 5, y + 7, 3);
             hit(x, y, 34, 34, () -> pick(index), null);
         }
         footer(g, mx, my, (left16 == 0 ? "Победа! " : "") + "Ходов: " + moves,

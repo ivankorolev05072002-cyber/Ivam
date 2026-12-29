@@ -39,19 +39,28 @@ public class PongScreen extends GameScreen {
         bot += (int) Math.max(-3, Math.min(3, y - bot - PAD / 2f));
         x += vx;
         y += vy;
-        if (y < 0 || y > SIZE - 4) vy = -vy;
+        if (y < 0 || y > SIZE - 4) {
+            vy = -vy;
+            Sounds.blip(300, 300, 0.12);
+        }
         if (vx < 0 && x < 8) {
             if (y + 4 >= me && y <= me + PAD) {
                 vx = -vx * 1.05f;
+                Sounds.blip(700, 700, 0.12);
                 vy = (y - me - PAD / 2f) / 3;
             } else {
                 lost++;
+                Sounds.lose();
                 serve();
             }
         } else if (vx > 0 && x > SIZE - 12) {
-            if (y + 4 >= bot && y <= bot + PAD) vx = -vx;
+            if (y + 4 >= bot && y <= bot + PAD) {
+                vx = -vx;
+                Sounds.blip(500, 500, 0.12);
+            }
             else {
                 score++;
+                Sounds.win();
                 serve();
             }
         }
@@ -61,9 +70,10 @@ public class PongScreen extends GameScreen {
     protected void content(GuiGraphics g, int mx, int my) {
         int ox = left + (W - SIZE) / 2, oy = top + 24;
         g.fill(ox, oy, ox + SIZE, oy + SIZE, 0xFF10151F);
-        g.fill(ox + 4, oy + me, ox + 8, oy + me + PAD, 0xFF5DAA3C);
-        g.fill(ox + SIZE - 8, oy + bot, ox + SIZE - 4, oy + bot + PAD, 0xFFE04B4B);
-        g.fill(ox + (int) x, oy + (int) y, ox + (int) x + 4, oy + (int) y + 4, 0xFFFFFFFF);
+        for (int i = 4; i < SIZE; i += 12) g.fill(ox + SIZE / 2 - 1, oy + i, ox + SIZE / 2 + 1, oy + i + 6, 0xFF606878);
+        Pix.block(g, ox + 3, oy + me, 6, PAD, 0xFF4CB848);
+        Pix.block(g, ox + SIZE - 9, oy + bot, 6, PAD, 0xFFD84040);
+        Pix.art(g, new String[] {".ww.", "wwwa", "wwaa", ".aa."}, ox + (int) x, oy + (int) y, 1);
         footer(g, mx, my, (lost >= 5 ? "Конец! " : "") + "Очки: " + score + "  Пропущено: " + lost + "/5",
                 lost >= 5 ? "Мой счёт в Понге: " + score : null);
     }

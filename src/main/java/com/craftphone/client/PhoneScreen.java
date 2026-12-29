@@ -12,10 +12,8 @@ public abstract class PhoneScreen extends Screen {
     protected int W, H; // размер экрана: у ноутбука будет шире
     protected int left, top;
     private final List<Hit> hits = new ArrayList<>();
+    private long openedAt, closingAt; // для анимации
     private int clipTop = Integer.MIN_VALUE, clipBottom = Integer.MAX_VALUE;
-    private final long openedAt = System.nanoTime();
-    private int renderOffsetX;
-    private static final long TRANSITION_NS = 240_000_000L;
 
     private record Hit(int x, int y, int w, int h, Runnable left, Runnable right) {}
 
@@ -29,53 +27,47 @@ public abstract class PhoneScreen extends Screen {
 
     @Override
     protected void init() {
-        left = (width - W) / 2;
-        top = (height - H) / 2;
+        openedAt = System.currentTimeMillis();
+        closingAt = 0;
+        if (ClientState.laptop == null) { // телефон держим в правом нижнем углу
+            left = Math.max(5, width - W - 8);
+            top = Math.max(5, height - H - 8);
+        } else {
+            left = (width - W) / 2;
+            top = (height - H) / 2;
+        }
     }
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float partial) {
-        // GTA-style overlay: keep the game world visible behind the phone.
-        g.fill(0, 0, width, height, 0x66050910);
-        long elapsed = Math.max(0, System.nanoTime() - openedAt);
-        float t = Math.min(1f, elapsed / (float) TRANSITION_NS);
-        float eased = 1f - (float) Math.pow(1f - t, 3);
-        renderOffsetX = Math.round((1f - eased) * Math.min(54, width * 0.12f));
-        g.pose().pushPose();
-        g.pose().translate(renderOffsetX, 0, 0);
-
-        // Dark glass body, metallic rim and status/navigation details.
-        g.fill(left - 7, top - 7, left + W + 7, top + H + 7, 0xFF07090E);
-        g.fill(left - 5, top - 5, left + W + 5, top + H + 5, 0xFF354052);
-        g.fill(left - 3, top - 3, left + W + 3, top + H + 3, 0xFF101722);
-        g.fill(left, top, left + W, top + H, 0xFF1E2430);
-        g.fill(left, top, left + W, top + 18, 0xDD151C29);
-        g.drawString(font, "●", left + 7, top + 5, 0xFF63D69B, false);
-        g.drawCenteredString(font, title, left + W / 2, top + 5, 0xFFFFFFFF);
-        g.drawString(font, "▮▮  ▰", left + W - 34, top + 5, 0xFFE7EDF8, false);
-
-        hits.clear();
-        noClip(g, false);
-        int shiftedMouseX = mx - renderOffsetX;
-        if (!(this instanceof HomeScreen))
-            button(g, shiftedMouseX, my, left + 2, top + 2, 18, 14, "‹", this::back);
-        content(g, shiftedMouseX, my);
-        // Gesture bar: tap to return to the launcher.
-        int barW = 34, barX = left + (W - barW) / 2, barY = top + H - 5;
-        g.fill(barX, barY, barX + barW, barY + 2, 0xCCFFFFFF);
-        hit(barX - 10, top + H - 13, barW + 20, 13,
-                this instanceof HomeScreen ? () -> minecraft.setScreen(null) : this::back, null);
-        super.render(g, shiftedMouseX, my, partial);
-        g.pose().popPose();
-    }
-
-    @Override
-    public boolean keyPressed(int key, int scan, int mods) {
-        if (key == 256) {
+        if (ClientState.laptop != null) renderBackground(g);
+        long now = System.currentTimeMillis();
+        if (closingAt != 0 && now - closingAt >= 150) {
+            closingAt = 0;
             back();
-            return true;
+            if (minecraft.screen != this) return;
         }
-        return super.keyPressed(key, scan, mods);
+        g.fill(left - 5, top - 5, left + W + 5, top + H + 5, 0xFF0B0B0E);
+        g.fill(left, top, left + W, top + H, 0xFF1E2430);
+        g.fill(left, top, left + W, top + 18, 0xFF2D3548);
+        g.drawCenteredString(font, title, left + W / 2, top + 5, 0xFFFFFF);
+        hits.clear();
+        // приложение вырастает при открытии и сжимается при закрытии
+        float k = closingAt != 0 ? 1 - (now - closingAt) / 150f : Math.min(1f, (now - openedAt) / 180f);
+        k = Math.max(0, k);
+        float scale = 0.25f + 0.75f * k * (2 - k);
+        float cx = left + W / 2f, cy = top + H / 2f;
+        g.pose().pushPose();
+        g.pose().translate(cx, cy, 0);
+        g.pose().scale(scale, scale, 1);
+        g.pose().translate(-cx, -cy, 0);
+        noClip(g, false);
+        if (!(this instanceof HomeScreen)) button(g, mx, my, left + 2, top + 2, 18, 14, "<", () -> {
+            if (closingAt == 0) closingAt = System.currentTimeMillis();
+        });
+        content(g, mx, my);
+        super.render(g, mx, my, partial);
+        g.pose().popPose();
     }
 
     /** Квадратный аватар из середины фото; без фото — первая буква имени. */
@@ -124,15 +116,29 @@ public abstract class PhoneScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
-        mx -= renderOffsetX;
         for (Hit h : List.copyOf(hits)) {
             if (mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h) {
                 Runnable r = button == 1 ? h.right : h.left;
+                setFocused(null); // клик мимо поля ввода отпускает его, и можно идти
                 if (r != null) r.run();
                 return true;
             }
         }
-        return super.mouseClicked(mx, my, button);
+        if (super.mouseClicked(mx, my, button)) return true;
+        setFocused(null);
+        return false;
+    }
+
+    /** Правая кнопка мыши мимо телефона поворачивает камеру. */
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        boolean outside = mx < left - 5 || my < top - 5 || mx > left + W + 5 || my > top + H + 5;
+        if (button == 1 && outside && ClientState.laptop == null && minecraft.player != null) {
+            double k = minecraft.getWindow().getGuiScale() * 1.5;
+            minecraft.player.turn(dx * k, dy * k);
+            return true;
+        }
+        return super.mouseDragged(mx, my, button, dx, dy);
     }
 
     @Override

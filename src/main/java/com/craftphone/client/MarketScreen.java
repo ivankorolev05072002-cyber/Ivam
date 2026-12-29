@@ -28,6 +28,7 @@ public class MarketScreen extends PhoneScreen {
             case 10 -> new BreakoutScreen();
             case 11 -> new SpaceScreen();
             case 12 -> new TankScreen();
+            case 14 -> new AlleyScreen();
             default -> new JumperScreen();
         };
     }

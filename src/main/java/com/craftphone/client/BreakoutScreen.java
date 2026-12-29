@@ -49,14 +49,17 @@ public class BreakoutScreen extends ArcadeScreen {
             bricks[i] = false;
             vy = -vy;
             score += 10;
+            Sounds.blip(600 + row * 150, 900 + row * 150, 0.12);
             if (--left40 == 0) wall();
         }
         if (vy > 0 && y >= SH - 12 && y < SH - 6 && x + 4 >= pad && x <= pad + PAD) {
             vy = -vy;
             vx = (x - pad - PAD / 2f) / 4;
+            Sounds.blip(350, 450, 0.12);
         }
         if (y > SH) {
             lives--;
+            Sounds.lose();
             serve();
         }
     }
@@ -68,10 +71,10 @@ public class BreakoutScreen extends ArcadeScreen {
         for (int i = 0; i < bricks.length; i++) {
             if (!bricks[i]) continue;
             int bx = ox + i % 8 * 20, by = oy + 10 + i / 8 * 10;
-            g.fill(bx + 1, by + 1, bx + 19, by + 9, 0xFFE05050 + (i / 8) * 0x002800);
+            Pix.block(g, bx, by, 20, 10, 0xFFD84848 + (i / 8) * 0x002800);
         }
-        g.fill(ox + pad, oy + SH - 8, ox + pad + PAD, oy + SH - 4, 0xFFFFFFFF);
-        if (y < SH - 4) g.fill(ox + (int) x, oy + (int) y, ox + (int) x + 4, oy + (int) y + 4, 0xFFFFD84A);
+        Pix.block(g, ox + pad, oy + SH - 9, PAD, 6, 0xFFB0B8C8);
+        if (y < SH - 4) Pix.art(g, new String[] {".yy.", "ywyo", "yyoo", ".oo."}, ox + (int) x, oy + (int) y, 1);
         footer(g, mx, my, (lives <= 0 ? "Конец! " : "Жизни: " + lives + "  ") + "Очки: " + score,
                 lives <= 0 ? "Мой счёт в Арканоиде: " + score : null);
     }

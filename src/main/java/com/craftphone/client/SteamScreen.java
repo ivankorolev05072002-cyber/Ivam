@@ -17,17 +17,17 @@ public class SteamScreen extends PhoneScreen {
             if (!a.laptop()) continue;
             int id = i;
             boolean has = (ClientState.data.apps() & 1 << i) != 0;
-            g.fill(left + 6, y, left + W - 6, y + 26, 0xFF1B2838);
-            g.fill(left + 9, y + 3, left + 29, y + 23, a.color());
-            g.drawCenteredString(font, a.icon(), left + 19, y + 9, 0xFFFFFF);
-            g.drawString(font, a.name(), left + 36, y + 9, 0xFFFFFF);
-            g.drawString(font, a.price() == 0 ? "Бесплатно" : a.price() + " mk", left + 150, y + 9, 0x8FD05A);
+            g.fill(left + 6, y, left + W - 6, y + 23, 0xFF1B2838);
+            g.fill(left + 9, y + 2, left + 28, y + 21, a.color());
+            g.drawCenteredString(font, a.icon(), left + 19, y + 8, 0xFFFFFF);
+            g.drawString(font, a.name(), left + 36, y + 8, 0xFFFFFF);
+            g.drawString(font, a.price() == 0 ? "Бесплатно" : a.price() + " mk", left + 150, y + 8, 0x8FD05A);
             String label = has ? "Играть" : a.price() == 0 ? "Установить" : "Купить";
-            button(g, mx, my, left + W - 80, y + 5, 70, 16, label, () -> {
+            button(g, mx, my, left + W - 80, y + 4, 70, 15, label, () -> {
                 if (has) minecraft.setScreen(MarketScreen.open(id));
                 else Net.send(Net.APP_INSTALL, id, null, "");
             });
-            y += 29;
+            y += 25;
         }
     }
 }

@@ -47,6 +47,7 @@ public class Game2048Screen extends GameScreen {
 
     private void move(int dir) {
         boolean changed = false;
+        int before = score;
         for (int line = 0; line < 4; line++) {
             int[] out = new int[4];
             int n = 0;
@@ -69,7 +70,10 @@ public class Game2048Screen extends GameScreen {
                 board[i] = out[k];
             }
         }
-        if (changed) spawn();
+        if (changed) {
+            Sounds.blip(score > before ? 500 : 260, score > before ? 900 : 200, 0.12);
+            spawn();
+        }
     }
 
     private boolean over() {
@@ -88,7 +92,7 @@ public class Game2048Screen extends GameScreen {
             int v = board[i];
             int color = v == 0 ? 0xFF2A3142
                     : 0xFF000000 | java.awt.Color.HSBtoRGB(0.12f - Integer.numberOfTrailingZeros(v) * 0.035f, 0.65f, 0.75f);
-            g.fill(x, y, x + 38, y + 38, color);
+            Pix.block(g, x, y, 38, 38, color);
             if (v != 0) g.drawCenteredString(font, String.valueOf(v), x + 19, y + 15, 0xFFFFFF);
         }
         boolean over = over();

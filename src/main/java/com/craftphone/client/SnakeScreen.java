@@ -45,11 +45,13 @@ public class SnakeScreen extends GameScreen {
         if (!eat) body.removeLast();
         if (x < 0 || y < 0 || x >= N || y >= N || body.contains(head)) {
             over = true;
+            Sounds.lose();
             return;
         }
         body.addFirst(head);
         if (eat) {
             score++;
+            Sounds.blip(500, 1300, 0.12);
             if (body.size() < N * N) placeFood(); else over = true;
         }
     }
@@ -57,16 +59,22 @@ public class SnakeScreen extends GameScreen {
     @Override
     protected void content(GuiGraphics g, int mx, int my) {
         int ox = left + 8, oy = top + 24;
-        g.fill(ox, oy, ox + N * CELL, oy + N * CELL, 0xFF10151F);
-        cell(g, ox, oy, food, 0xFFE04B4B);
-        for (int c : body) cell(g, ox, oy, c, c == body.peekFirst() ? 0xFF9BE36A : 0xFF5DAA3C);
+        for (int i = 0; i < N * N; i++) { // трава в клетку
+            int x = ox + i % N * CELL, y = oy + i / N * CELL;
+            g.fill(x, y, x + CELL, y + CELL, (i % N + i / N) % 2 == 0 ? 0xFF1C3A20 : 0xFF21442A);
+        }
+        Pix.art(g, new String[] {"....n.g...", "....ngg...", "..rrnrr...", ".rwrrrrr..", ".rwrrrrr..",
+                ".rrrrrrr..", "..rrrrr...", "...r.r...."}, ox + food % N * CELL, oy + food / N * CELL + 1, 1);
+        for (int c : body) {
+            int x = ox + c % N * CELL, y = oy + c / N * CELL;
+            Pix.block(g, x, y, CELL, CELL, c == body.peekFirst() ? 0xFF9BE36A : 0xFF4E9A34);
+            if (c == body.peekFirst()) {
+                g.fill(x + 2, y + 2, x + 4, y + 4, 0xFF101014);
+                g.fill(x + 6, y + 2, x + 8, y + 4, 0xFF101014);
+            }
+        }
         footer(g, mx, my, (over ? "Конец игры! " : "") + "Счёт: " + score,
                 over ? "Мой счёт в Змейке: " + score : null);
-    }
-
-    private void cell(GuiGraphics g, int ox, int oy, int c, int color) {
-        int x = ox + (c % N) * CELL, y = oy + (c / N) * CELL;
-        g.fill(x + 1, y + 1, x + CELL, y + CELL, color);
     }
 
     @Override

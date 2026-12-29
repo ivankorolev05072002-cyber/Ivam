@@ -28,7 +28,7 @@ class VideoCodec {
 
     /** Берёт лучшее качество JPEG, при котором видео ещё влезает в лимит. */
     static byte[] pack(List<byte[]> frames, byte[] sound) {
-        for (float quality : new float[]{0.92f, 0.8f, 0.65f, 0.45f, 0.25f}) {
+        for (float quality : new float[]{0.4f, 0.3f, 0.2f}) {
             byte[] data = encode(frames, sound, quality);
             if (data.length <= Net.MAX_VIDEO) return data;
         }

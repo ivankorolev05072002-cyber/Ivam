@@ -161,7 +161,7 @@ public class Camera {
             int cw = Math.min(w, h * 16 / 9), ch = Math.min(h, w * 9 / 16);
             full.resizeSubRectTo((w - cw) / 2, (h - ch) / 2, cw, ch, small);
             for (int i = 0; i < width * height; i++) {
-                int p = small.getPixelRGBA(i % width, i / width);
+                int p = small.getPixelRGBA(i % width & ~1, i / width & ~1);
                 int r = p & 255, g = p >> 8 & 255, b = p >> 16 & 255;
                 int v = (r >> 3) << 11 | (g >> 2) << 5 | b >> 3;
                 out[i * 2] = (byte) (v >> 8);

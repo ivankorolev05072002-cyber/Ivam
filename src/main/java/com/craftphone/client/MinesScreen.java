@@ -46,9 +46,10 @@ public class MinesScreen extends GameScreen {
             }
             placed = true;
         }
-        if (mine[c]) { lost = true; return; }
+        if (mine[c]) { lost = true; Sounds.boom(); return; }
         reveal(c);
         won = opened == N * N - MINES;
+        if (won) Sounds.win(); else Sounds.blip(700, 500, 0.12);
     }
 
     private void reveal(int c) {
@@ -66,10 +67,17 @@ public class MinesScreen extends GameScreen {
             int c = i;
             int x = left + 11 + (i % N) * CELL, y = top + 24 + (i / N) * CELL;
             boolean boom = lost && mine[i];
-            g.fill(x, y, x + CELL - 1, y + CELL - 1, boom ? 0xFF3FA34D : open[i] ? 0xFF10151F : 0xFF4A5570);
-            String s = boom ? "☠" : flag[i] ? "⚑" : open[i] && around(i) > 0 ? String.valueOf(around(i)) : "";
+            if (open[i] && !boom) g.fill(x, y, x + CELL - 1, y + CELL - 1, (i & 1) == 0 ? 0xFF3A2C20 : 0xFF42321F);
+            else Pix.block(g, x, y, CELL - 1, CELL - 1, boom ? 0xFF4CB848 : 0xFF6A7A9A);
+            if (boom) Pix.art(g, new String[] {"kk..kk", "kk..kk", "..kk..", ".kkkk.", ".kkkk.", ".k..k."}, x + 2, y + 2, 2);
+            else if (flag[i]) Pix.art(g, new String[] {"rrra..", "rrrra.", "rrra..", "...a..", "...a..", ".aaaa."}, x + 2, y + 2, 2);
+            String s = boom || flag[i] ? "" : open[i] && around(i) > 0 ? String.valueOf(around(i)) : "";
             g.drawCenteredString(font, s, x + CELL / 2, y + 4, flag[i] ? 0xFF6666 : 0xFFFFFF);
-            hit(x, y, CELL, CELL, () -> dig(c), () -> { if (!open[c] && !lost && !won) flag[c] = !flag[c]; });
+            hit(x, y, CELL, CELL, () -> dig(c), () -> {
+                if (open[c] || lost || won) return;
+                flag[c] = !flag[c];
+                Sounds.blip(900, 900, 0.12);
+            });
         }
         String status = lost ? "Ssss... БУМ!" : won ? "Победа за " + ticks / 20 + " с!" : "ПКМ: флажок. " + ticks / 20 + " с";
         footer(g, mx, my, status, won ? "Обезвредил всех криперов за " + ticks / 20 + " с!" : null);

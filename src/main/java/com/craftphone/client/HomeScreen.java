@@ -9,16 +9,6 @@ public class HomeScreen extends PhoneScreen {
     public HomeScreen() { super(ClientState.laptop == null ? "Tannia 2027" : "Tannia 27m"); }
 
     private record Icon(String name, String icon, int color, Runnable open) {}
-
-    @Override
-    public boolean keyPressed(int key, int scan, int mods) {
-        if (key == 256) {
-            minecraft.setScreen(null);
-            return true;
-        }
-        return super.keyPressed(key, scan, mods);
-    }
-
     private int page;
 
     @Override
