@@ -89,7 +89,7 @@ public class AlleyScreen extends ArcadeScreen {
     private final float[] light = new float[L * L];
     private final double[] depth = new double[SW];
     private final boolean[] puddle = new boolean[SW * SH];
-    private int[][] textures = textures(level);
+    private int[][] textures; // Заполняется в build() после загрузки уровня.
     private final List<Item> items = new ArrayList<>();
     private final List<Guard> guards = new ArrayList<>();
     private double px = 1.5, py = 1.5, angle, bob, bx, by, bdx, bdy;
