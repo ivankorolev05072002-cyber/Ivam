@@ -2,7 +2,8 @@ package com.craftphone.client;
 
 /** Остров сервера, снят с фото карты. 0 вода, 1 камень и песок, 2 трава, 3 лес, 4 снег на горе, 5 мост. */
 final class CityMap {
-    static final int N = 96;
+    private static final int BASE = 96, SCALE = 3; // каждая клетка карты с фото = 3×3 клетки города
+    static final int N = BASE * SCALE;
     private static final String[] ROWS = {
             "000000000000000000000000000000000000000000000023333330000000000000000000000000000000000000000000",
             "000000000000000000000000000000000000000000000033333300000000000000000000000000000000000000000000",
@@ -101,7 +102,20 @@ final class CityMap {
             "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
             "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"};
 
+    private static final byte[] CELLS = new byte[N * N];
+    static {
+        for (int y = 0; y < N; y++) {
+            for (int x = 0; x < N; x++) { // плавно искажаем координаты, чтобы берег не был лесенкой
+                double wx = x + 1.6 * Math.sin(y * 0.37) + 0.9 * Math.sin(y * 0.91 + x * 0.2);
+                double wy = y + 1.6 * Math.sin(x * 0.41) + 0.9 * Math.sin(x * 0.83 + y * 0.23);
+                int bx = Math.max(0, Math.min(BASE - 1, (int) Math.floor(wx / SCALE)));
+                int by = Math.max(0, Math.min(BASE - 1, (int) Math.floor(wy / SCALE)));
+                CELLS[y * N + x] = (byte) (ROWS[by].charAt(bx) - '0');
+            }
+        }
+    }
+
     static int at(int x, int y) {
-        return x < 0 || y < 0 || x >= N || y >= N ? 0 : ROWS[y].charAt(x) - '0';
+        return x < 0 || y < 0 || x >= N || y >= N ? 0 : CELLS[y * N + x];
     }
 }

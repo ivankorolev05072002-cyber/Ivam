@@ -207,6 +207,7 @@ public class CityScreen extends ArcadeScreen {
         for (int i = 0; i < 70; i++) cars.add(spot(3, random.nextInt(4)));
         for (int i = 0; i < 150; i++) people.add(spot(1, random.nextInt(4)));
         for (int i = 0; i < 70; i++) pickups.add(spot(1, i % 3));
+        for (List<Thing> l : List.of(cars, people, pickups)) keepNear(l);
         talking = true;
         startStep();
     }
@@ -327,8 +328,8 @@ public class CityScreen extends ArcadeScreen {
     /** Копы выходят из машины рядом с игроком, стреляют и пытаются арестовать. */
     private void updatePolice() {
         if (police.size() < wanted && time % 40 == 0) {
-            Thing cop = spot(4, 0); // kind машины: 0 с экипажем, 1 экипаж вышел
-            if (!near(cop, px, py, 160) && near(cop, px, py, 600)) police.add(cop);
+            Thing cop = around(4, 0); // kind машины: 0 с экипажем, 1 экипаж вышел
+            if (cop != null) police.add(cop);
         }
         if (wanted == 0) {
             police.clear();
@@ -435,8 +436,27 @@ public class CityScreen extends ArcadeScreen {
     private Thing far(int hp) {
         Thing t;
         int tries = 0;
-        do t = spot(hp, 0); while (near(t, px, py, 500) && ++tries < 200);
+        do t = spot(hp, 0); while ((near(t, px, py, 500) || !near(t, px, py, 1100)) && ++tries < 3000);
         return t;
+    }
+
+    /** Точка за краем экрана, но недалеко; null, если не нашлась. */
+    private Thing around(int hp, int kind) {
+        for (int i = 0; i < 300; i++) {
+            Thing t = spot(hp, kind);
+            if (!near(t, px, py, 220) && near(t, px, py, 650)) return t;
+        }
+        return null;
+    }
+
+    /** Карта огромная: кто остался далеко, появляется снова рядом, чтобы город не пустел. */
+    private void keepNear(List<Thing> list) {
+        for (int i = 0; i < list.size(); i++) {
+            Thing t = list.get(i);
+            if (near(t, px, py, 750)) continue;
+            Thing moved = around(t.hp, t.kind);
+            if (moved != null) list.set(i, moved);
+        }
     }
 
     private static boolean near(Thing t, double x, double y, double range) {
@@ -697,6 +717,7 @@ public class CityScreen extends ArcadeScreen {
         }
         if (wanted > 0 && time % 300 == 0) wanted--;
         if (flash > 0) flash--;
+        if (time % 20 == 0) for (List<Thing> l : List.of(cars, people, pickups)) keepNear(l);
         if (time % 100 == 0 && people.size() < 150) people.add(spot(1, random.nextInt(4)));
         if (time % 200 == 0) { // рядом всегда есть на чём уехать
             if (car == null && cars.stream().noneMatch(c -> near(c, px, py, 150))) {
@@ -983,15 +1004,15 @@ public class CityScreen extends ArcadeScreen {
         // карта в углу: ты белый, цель жёлтая, полиция синяя
         int mapX = canvas.w - 104, mapY = canvas.h - 104;
         canvas.rect(mapX - 2, mapY - 2, 100, 100, 0xFF101014);
-        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
-            int k = CityMap.at(x, y);
-            canvas.set(mapX + x, mapY + y, road(x, y) ? 0xFF6A6C74
-                    : new int[] {0xFF1E4A6E, 0xFF9C9278, 0xFF639A3E, 0xFF3C7032, 0xFFE4E8EE}[k]);
+        int zoom = N / 96; // одна точка мини-карты = несколько клеток
+        for (int y = 0; y < 96; y++) for (int x = 0; x < 96; x++) {
+            int k = CityMap.at(x * zoom + 1, y * zoom + 1);
+            canvas.set(mapX + x, mapY + y, new int[] {0xFF1E4A6E, 0xFF9C9278, 0xFF639A3E, 0xFF3C7032, 0xFFE4E8EE, 0xFFC87828}[k]);
         }
-        if (online) for (Thing r : rivals.values()) if (r.hp > 0) blob(mapX + r.x / T, mapY + r.y / T, 2, 0xFFFF3030);
-        for (Thing p : police) blob(mapX + p.x / T, mapY + p.y / T, 2, 0xFF3060FF);
-        if (gx >= 0) blob(mapX + gx / T, mapY + gy / T, 3, 0xFFFFE040);
-        blob(mapX + px / T, mapY + py / T, 2, 0xFFFFFFFF);
+        if (online) for (Thing r : rivals.values()) if (r.hp > 0) blob(mapX + r.x / (T * zoom), mapY + r.y / (T * zoom), 2, 0xFFFF3030);
+        for (Thing p : police) blob(mapX + p.x / (T * zoom), mapY + p.y / (T * zoom), 2, 0xFF3060FF);
+        if (gx >= 0) blob(mapX + gx / (T * zoom), mapY + gy / (T * zoom), 3, 0xFFFFE040);
+        blob(mapX + px / (T * zoom), mapY + py / (T * zoom), 2, 0xFFFFFFFF);
         if (flash > 0) canvas.rect(0, 0, canvas.w, 6, 0xFFC02020);
         // панели интерфейса
         canvas.darken(0, 0, 150, 42);
@@ -1120,7 +1141,7 @@ public class CityScreen extends ArcadeScreen {
         if (me == null) return;
         if (me.life() != life) { // появление: восемь разных точек острова
             life = me.life();
-            int[] at = ROADS.get(ROADS.size() * (me.spawn() % 8) / 8);
+            int[] at = ROADS.get(Math.min(ROADS.size() - 1, (me.spawn() % 8) * 170)); // рядом друг с другом
             px = at[0] * T + 8;
             py = at[1] * T + 8;
             health = heard = 100;
