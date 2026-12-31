@@ -84,6 +84,7 @@ public class MazeScreen extends ArcadeScreen {
     private double px, py, angle, bob;
     private int level, health, armor, kills, total, found, timer, flash, hurt, time, gun;
     private boolean talking;
+    private final MouseLook mouse = new MouseLook();
 
     public MazeScreen() {
         super("Лабиринт Ада", 300, 230);
@@ -359,17 +360,19 @@ public class MazeScreen extends ArcadeScreen {
         time++;
         if (flash > 0) flash--;
         if (hurt > 0) hurt--;
-        if (held(65, 263)) angle -= 0.13;
-        if (held(68, 262)) angle += 0.13;
+        // с захваченной мышью A и D ходят вбок, стрелки по-прежнему поворачивают
+        boolean look = mouse.active();
+        if (look ? held(263, 263) : held(65, 263)) angle -= 0.13;
+        if (look ? held(262, 262) : held(68, 262)) angle += 0.13;
         double go = (held(87, 265) ? 0.15 : 0) - (held(83, 264) ? 0.15 : 0);
-        double side = (held(67, 67) ? 0.12 : 0) - (held(90, 90) ? 0.12 : 0);
+        double side = (held(67, 67) || look && held(68, 68) ? 0.12 : 0) - (held(90, 90) || look && held(65, 65) ? 0.12 : 0);
         double nx = px + Math.cos(angle) * go - Math.sin(angle) * side;
         double ny = py + Math.sin(angle) * go + Math.cos(angle) * side;
         if (!wall(nx, py)) px = nx;
         if (!wall(px, ny)) py = ny;
         if (go != 0 || side != 0) bob += 0.5;
         if ((go != 0 || side != 0) && time % 8 == 0) Sounds.step();
-        if (held(32, 32)) shoot();
+        if (held(32, 32) || look && org.lwjgl.glfw.GLFW.glfwGetMouseButton(minecraft.getWindow().getWindow(), 0) == 1) shoot();
         for (int y = -4; y <= 4; y++) for (int x = -4; x <= 4; x++) { // разведанное на карте
             int a = (int) px + x, b = (int) py + y;
             if (a >= 0 && b >= 0 && a < N && b < N) seen[b][a] = true;
@@ -814,6 +817,8 @@ public class MazeScreen extends ArcadeScreen {
     protected void content(GuiGraphics g, int mx, int my) {
         int ox = left + 6, oy = top + 22;
         boolean won = level >= LEVELS.length;
+        if (won || health <= 0) mouse.release();
+        else angle += mouse.turn();
         if (won) Arrays.fill(canvas.data, 0xFF140808);
         else {
             paintWorld();
@@ -847,7 +852,10 @@ public class MazeScreen extends ArcadeScreen {
             paintFace(152, SH - 43);
         }
         canvas.draw(g, ox, oy, VW, VH);
-        hit(ox, oy, VW, VH, this::shoot, null);
+        hit(ox, oy, VW, VH, () -> {
+            if (health > 0 && !won) mouse.capture();
+            shoot();
+        }, null);
         if (!won) {
             g.drawString(font, "♥ " + Math.max(0, health), ox + 4, oy + VH - 20, health < 30 ? 0xFFFF4040 : 0xFFFFFFFF);
             g.drawString(font, "Броня " + armor, ox + 4, oy + VH - 10, 0xFF80C0FF);
@@ -864,7 +872,7 @@ public class MazeScreen extends ArcadeScreen {
             for (int i = 0; i < lines.size(); i++) g.drawString(font, lines.get(i), ox + 10, y + 18 + i * 10, 0xFFFFFF);
             if (!won) g.drawString(font, "Enter ▶", ox + VW - 52, y + h - 11, 0xFF80FF80);
         }
-        String status = health <= 0 ? "Ты погиб! Enter — заново" : "1–5 оружие, Z/C вбок. Убито: " + total;
+        String status = health <= 0 ? "Ты погиб! Enter — заново" : mouse.active() ? "Esc — отпустить мышь. Убито: " + total : "M или клик — мышь. Убито: " + total;
         footer(g, mx, my, status, won || health <= 0 ? "Лабиринт Ада: заданий " + level + "/16, убито " + total : null);
     }
 
@@ -880,12 +888,31 @@ public class MazeScreen extends ArcadeScreen {
 
     @Override
     public void removed() {
+        mouse.release();
         canvas.close();
         super.removed();
     }
 
     @Override
+    public boolean mouseClicked(double mx, double my, int button) {
+        if (mouse.active()) { // курсор спрятан, кнопки под ним не нажимаем
+            if (button == 0) shoot();
+            return true;
+        }
+        return super.mouseClicked(mx, my, button);
+    }
+
+    @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if (key == 256 && mouse.active()) {
+            mouse.release();
+            return true;
+        }
+        if (key == 77) {
+            if (mouse.active()) mouse.release();
+            else mouse.capture();
+            return true;
+        }
         if (key == 257 || key == 335) {
             if (health <= 0) start();
             else if (level < LEVELS.length) talking = false;

@@ -52,7 +52,7 @@ public class Net {
     private static final Map<UUID, Long> LAST_SEND = new HashMap<>();
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-            new ResourceLocation(CraftPhone.ID, "main"), () -> "9", "9"::equals, "9"::equals);
+            new ResourceLocation(CraftPhone.ID, "main"), () -> "10", "10"::equals, "10"::equals);
 
     public static void register() {
         CHANNEL.registerMessage(0, Action.class, Action::write, Action::read, Net::handleAction,
@@ -62,6 +62,7 @@ public class Net {
         CHANNEL.registerMessage(2, Photo.class, Photo::write, Photo::read, Net::handlePhoto,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         VoiceNet.register(CHANNEL);
+        Arena.register(CHANNEL);
         CHANNEL.registerMessage(8, Calls.State.class, Calls.State::write, Calls.State::read, Calls::handleState,
                 java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(7, Video.class, Video::write, Video::read, Net::handleVideo,

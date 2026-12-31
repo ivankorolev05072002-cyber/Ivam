@@ -6,13 +6,14 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import com.craftphone.Arena;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.fml.loading.FMLPaths;
 
 /** Город в духе первой GTA: вид сверху, крыши с перспективой и сюжет. */
 public class CityScreen extends ArcadeScreen {
-    private static final int T = 16, N = 96, VW = 288, VH = 164;
+    private static final int T = 16, N = CityMap.N, VW = 288, VH = 164;
     private static final String[] GUNS = {"Пистолет", "Автомат", "Ракетница"};
     private static final String[][] CARS = {buildCar(0), buildCar(1), buildCar(2)}; // седан, спорткар, пикап
     private static final String[][] MEN = {buildMan(0), buildMan(1), buildMan(2)};  // стоит, шаг, шаг
@@ -136,6 +137,7 @@ public class CityScreen extends ArcadeScreen {
     private final List<Thing> puffs = new ArrayList<>(), skids = new ArrayList<>(); // дым, искры, следы шин
     private final List<Thing> bullets = new ArrayList<>(), cash = new ArrayList<>(), pickups = new ArrayList<>(), booms = new ArrayList<>();
     private final int[] ammo = new int[3];
+    private final List<Thing> ghosts = new ArrayList<>(); // пули соперников
     private final Thing hero = new Thing(0, 0, 1, 0);
     private Thing car, boss;
     private double px, py, angle, speed, goalX, goalY;
@@ -145,6 +147,10 @@ public class CityScreen extends ArcadeScreen {
     private boolean busted;
     private int heard = 100; // здоровье на прошлом такте, чтобы озвучить урон
     private Thing runner;
+    private boolean online;
+    private int life, beat, shots;
+    private final Map<Integer, Thing> rivals = new HashMap<>(); // соперники по сети; kind = флаги
+    private final Map<Integer, Integer> heardShots = new HashMap<>();
 
     public CityScreen() {
         super("Город", 300, 230);
@@ -155,6 +161,7 @@ public class CityScreen extends ArcadeScreen {
     /** «Заново»: то же задание, а после финала — новая история. */
     @Override
     protected void restart() {
+        if (online) return;
         if (mission >= STORY.length) {
             mission = step = done = money = 0;
             save();
@@ -184,7 +191,8 @@ public class CityScreen extends ArcadeScreen {
     }
 
     private void spawn() {
-        px = py = 6 * T + 8;
+        px = HOME[0];
+        py = HOME[1];
         angle = speed = 0;
         wanted = cooldown = gun = time = arrest = flash = step = done = 0;
         health = heard = 100;
@@ -193,8 +201,9 @@ public class CityScreen extends ArcadeScreen {
         ammo[0] = 120;
         ammo[1] = mission >= 5 ? 200 : 0;
         ammo[2] = mission >= 5 ? 15 : 0;
+        ghosts.clear();
         for (List<Thing> l : List.of(cars, police, people, gang, cops, bullets, cash, pickups, booms, puffs, skids)) l.clear();
-        cars.add(new Thing(px + 30, py, 3, 0));
+        cars.add(new Thing(px + T, py, 3, 0));
         for (int i = 0; i < 70; i++) cars.add(spot(3, random.nextInt(4)));
         for (int i = 0; i < 150; i++) people.add(spot(1, random.nextInt(4)));
         for (int i = 0; i < 70; i++) pickups.add(spot(1, i % 3));
@@ -364,18 +373,60 @@ public class CityScreen extends ArcadeScreen {
         }
     }
 
-    private static boolean road(int x, int y) { return x % 6 < 2 || y % 6 < 2; }
+    private static boolean road(int x, int y) { int k = CityMap.at(x, y); return k == 5 || (x % 6 < 2 || y % 6 < 2) && k > 0; }
+
+    /** Дом занимает квартал 4×4, если весь он на ровной земле (в лесу дома редки). */
+    private static boolean house(int bx, int by) {
+        boolean wood = false;
+        for (int y = by * 6 + 2; y < by * 6 + 6; y++) {
+            for (int x = bx * 6 + 2; x < bx * 6 + 6; x++) {
+                int k = CityMap.at(x, y);
+                if (k == 0 || k >= 4) return false; // ни в воде, ни на горе, ни на мосту
+                wood |= k == 3;
+            }
+        }
+        return !wood || PixelCanvas.noise(bx, by) % 4 == 0;
+    }
 
     private static boolean solid(double x, double y) {
-        return x < 0 || y < 0 || x >= N * T || y >= N * T || !road((int) x / T, (int) y / T);
+        if (x < 0 || y < 0) return true;
+        int tx = (int) x / T, ty = (int) y / T;
+        return CityMap.at(tx, ty) == 0 || tx % 6 >= 2 && ty % 6 >= 2 && house(tx / 6, ty / 6);
+    }
+
+    /** Большой остров: только сюда ставим людей, машины и цели. */
+    private static final boolean[][] REACH = new boolean[N][N];
+    private static final List<int[]> ROADS = new ArrayList<>();
+    private static final double[] HOME;
+    static {
+        ArrayDeque<int[]> queue = new ArrayDeque<>();
+        int sx = 0, sy = 0;
+        double best = 1e9;
+        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) { // старт у базы на западе
+            double d = Math.hypot(x - N * 0.3, y - N * 0.36);
+            if (road(x, y) && d < best) {
+                best = d;
+                sx = x;
+                sy = y;
+            }
+        }
+        HOME = new double[] {sx * T + 8, sy * T + 8};
+        REACH[sy][sx] = true;
+        queue.add(new int[] {sx, sy});
+        while (!queue.isEmpty()) {
+            int[] c = queue.poll();
+            if (road(c[0], c[1])) ROADS.add(c);
+            for (int[] n : new int[][] {{c[0] + 1, c[1]}, {c[0] - 1, c[1]}, {c[0], c[1] + 1}, {c[0], c[1] - 1}}) {
+                if (solid(n[0] * T + 8, n[1] * T + 8) || REACH[n[1]][n[0]]) continue;
+                REACH[n[1]][n[0]] = true;
+                queue.add(n);
+            }
+        }
     }
 
     private Thing spot(int hp, int kind) {
-        int x, y;
-        do {
-            x = random.nextInt(N);
-            y = random.nextInt(N);
-        } while (!road(x, y));
+        int[] at = ROADS.get(random.nextInt(ROADS.size()));
+        int x = at[0], y = at[1];
         Thing t = new Thing(x * T + 8, y * T + 8, hp, kind);
         t.angle = random.nextInt(4) * Math.PI / 2;
         return t;
@@ -383,7 +434,8 @@ public class CityScreen extends ArcadeScreen {
 
     private Thing far(int hp) {
         Thing t;
-        do t = spot(hp, 0); while (near(t, px, py, 500));
+        int tries = 0;
+        do t = spot(hp, 0); while (near(t, px, py, 500) && ++tries < 200);
         return t;
     }
 
@@ -396,6 +448,7 @@ public class CityScreen extends ArcadeScreen {
         ammo[gun]--;
         Sounds.shot(gun == 0 ? 0 : gun == 1 ? 2 : 4);
         cooldown = gun == 0 ? 6 : gun == 1 ? 2 : 14;
+        shots++;
         Thing b = new Thing(px, py, 18, gun);
         b.angle = angle;
         bullets.add(b);
@@ -412,7 +465,11 @@ public class CityScreen extends ArcadeScreen {
         }
         if (boss != null && near(boss, x, y, 30)) boss.hp -= 4;
         if (runner != null && near(runner, x, y, 30)) runner.hp -= 4;
-        if (Math.hypot(px - x, py - y) < 30) health -= 25;
+        if (online) {
+            rivals.forEach((id, r) -> {
+                if (r.hp > 0 && near(r, x, y, 30)) ArenaClient.send(Arena.HIT, Arena.CITY, 60, id);
+            });
+        } else if (Math.hypot(px - x, py - y) < 30) health -= 25;
     }
 
     /** kind 0: искры, 1: дым. Скорость частицы лежит в angle (направление) и hp (жизнь). */
@@ -450,6 +507,12 @@ public class CityScreen extends ArcadeScreen {
     private void crime(int stars) { wanted = Math.min(5, wanted + stars); }
 
     private boolean hitBy(Thing b) {
+        for (Map.Entry<Integer, Thing> e : rivals.entrySet()) {
+            Thing r = e.getValue();
+            if (r.hp <= 0 || !near(r, b.x, b.y, 9)) continue;
+            if (b.hp >= 0) ArenaClient.send(Arena.HIT, Arena.CITY, b.kind == 0 ? 20 : b.kind == 1 ? 9 : 40, e.getKey());
+            return true;
+        }
         for (Thing t : people) {
             if (!near(t, b.x, b.y, 6)) continue;
             people.remove(t);
@@ -523,6 +586,10 @@ public class CityScreen extends ArcadeScreen {
 
     @Override
     public void tick() {
+        if (online) {
+            netTick();
+            return;
+        }
         if (talking) return;
         if (health <= 0) {
             if (heard > 0) Sounds.lose();
@@ -644,6 +711,12 @@ public class CityScreen extends ArcadeScreen {
 
     private void enterOrExit() {
         if (health <= 0 || talking) return;
+        if (online) { // по сети у каждого своя машина: F садиться и выходить
+            car = car == null ? new Thing(px, py, 3, 0) : null;
+            speed = 0;
+            Sounds.car();
+            return;
+        }
         if (car != null) {
             car.x = px;
             car.y = py;
@@ -673,9 +746,22 @@ public class CityScreen extends ArcadeScreen {
             for (int x = 0; x < canvas.w; x++) {
                 int wx = x + camX, wy = y + camY, tx = Math.floorDiv(wx, 32), ty = Math.floorDiv(wy, 32);
                 int n = PixelCanvas.noise(wx, wy), c;
-                if (tx < 0 || ty < 0 || tx >= N || ty >= N) { // живая вода
+                int ground = CityMap.at(tx, ty);
+                if (ground == 0) { // живая вода
                     int wave = PixelCanvas.noise((wx + tide) / 8, (wy + tide / 3) / 3);
                     c = wave > 235 ? 0xFF6FA8C8 : wave > 200 ? 0xFF2C6088 : 0xFF1E4A6E;
+                }
+                else if (ground == 5) { // мост: доски и перила по краям над водой
+                    int lx = Math.floorMod(wx, 32), ly = Math.floorMod(wy, 32);
+                    boolean rail = lx < 3 && CityMap.at(tx - 1, ty) == 0 || lx > 28 && CityMap.at(tx + 1, ty) == 0
+                            || ly < 3 && CityMap.at(tx, ty - 1) == 0 || ly > 28 && CityMap.at(tx, ty + 1) == 0;
+                    c = rail ? 0xFF4A3018 : (wy % 8 == 0 ? 0xFF6E4A28 : 0xFF9A6C3C) + (n % 3) * 0x020201;
+                }
+                else if (!road(tx, ty) && !(tx % 6 >= 2 && ty % 6 >= 2 && house(tx / 6, ty / 6))) { // природа острова
+                    int kind = CityMap.at(Math.floorDiv(wx + n % 7 - 3, 32), Math.floorDiv(wy + n % 5 - 2, 32));
+                    if (kind == 0 || kind == 5) kind = 1;
+                    c = new int[] {0, 0xFF9C9278, 0xFF639A3E, 0xFF3C7032, 0xFFE4E8EE}[kind]
+                            + (PixelCanvas.noise(wx / 3, wy / 3) % 9) * 0x010101;
                 }
                 else if (road(tx, ty)) {
                     int mx = Math.floorMod(wx, 192), my = Math.floorMod(wy, 192);
@@ -701,19 +787,8 @@ public class CityScreen extends ArcadeScreen {
         for (int by = 0; by < N / 6; by++) {
             for (int bx = 0; bx < N / 6; bx++) {
                 int x = bx * 192 + 72 - camX, y = by * 192 + 72 - camY, s = 112;
-                if (x > canvas.w + 40 || y > canvas.h + 40 || x + s < -40 || y + s < -40) continue;
+                if (x > canvas.w + 40 || y > canvas.h + 40 || x + s < -40 || y + s < -40 || !house(bx, by)) continue;
                 int seed = PixelCanvas.noise(bx, by);
-                if (seed % 6 == 0) { // парк
-                    canvas.rect(x, y, s, s, 0xFF3C7A38);
-                    for (int i = 0; i < 14; i++) {
-                        int cx = x + 12 + PixelCanvas.noise(i, seed) % 88, cy = y + 12 + PixelCanvas.noise(seed, i) % 88;
-                        for (int j = -10; j <= 10; j++) for (int k = -10; k <= 10; k++) {
-                            if (j * j + k * k < 100) canvas.set(cx + k, cy + j,
-                                    PixelCanvas.shade(0xFF2F6B2C, 1.1 - (j + k) * 0.03 + PixelCanvas.noise(k + i, j) % 4 * 0.05));
-                        }
-                    }
-                    continue;
-                }
                 int roof = new int[] {0xFF9A5A44, 0xFF6C7484, 0xFFA8946C, 0xFF5E7A70, 0xFF7A6080}[seed % 5];
                 double height = 0.07 + seed % 4 * 0.03;
                 double offX = (x + s / 2.0 - canvas.w / 2.0) * height, offY = (y + s / 2.0 - canvas.h / 2.0) * height;
@@ -789,6 +864,16 @@ public class CityScreen extends ArcadeScreen {
 
     /** Деревья, фонари и следы шин. */
     private void paintProps(int camX, int camY) {
+        for (int ty = Math.floorDiv(camY, 32) - 1; ty <= (camY + canvas.h) / 32 + 1; ty++) { // деревья в лесу
+            for (int tx = Math.floorDiv(camX, 32) - 1; tx <= (camX + canvas.w) / 32 + 1; tx++) {
+                int n = PixelCanvas.noise(tx + 7, ty + 3);
+                if (CityMap.at(tx, ty) != 3 || tx % 6 < 2 || ty % 6 < 2 || n % 3 != 0) continue;
+                int x = tx * 32 + 8 + n % 17 - camX, y = ty * 32 + 8 + n / 3 % 17 - camY;
+                blob(x + 4, y + 5, 10, 0xFF24441E);
+                blob(x, y, 10, 0xFF2F6B2C);
+                blob(x - 3, y - 3, 5, 0xFF478A38);
+            }
+        }
         for (Thing t : skids) {
             double nx = -Math.sin(t.angle) * 8, ny = Math.cos(t.angle) * 8;
             for (int side = -1; side <= 1; side += 2) {
@@ -797,7 +882,7 @@ public class CityScreen extends ArcadeScreen {
         }
         for (int gy = Math.floorDiv(camY, 192); gy <= (camY + canvas.h) / 192; gy++) {
             for (int gx = Math.floorDiv(camX, 192); gx <= (camX + canvas.w) / 192; gx++) {
-                if (gx < 0 || gy < 0 || gx >= N / 6 || gy >= N / 6) continue;
+                if (!road(gx * 6 + 1, gy * 6 + 1)) continue;
                 for (int corner = 0; corner < 2; corner++) { // фонари на углах квартала
                     int x = gx * 192 + (corner == 0 ? 68 : 188) - camX, y = gy * 192 + (corner == 0 ? 68 : 188) - camY;
                     canvas.darken(x + 3, y + 3, 16, 4);
@@ -872,6 +957,7 @@ public class CityScreen extends ArcadeScreen {
             blob(x, y, 5, 0xFFFFB030);
             blob(x, y, 2, 0xFFFFFFE0);
         }
+        for (Thing b : ghosts) blob(b.x * 2 - camX, b.y * 2 - camY, b.kind == 2 ? 5 : 2, 0xFFFFB060);
         for (Thing b : bullets) blob(b.x * 2 - camX, b.y * 2 - camY, b.kind == 2 ? 5 : 2, 0xFFFFFF80);
         for (Thing t : booms) {
             int r = (13 - t.hp) * 6;
@@ -880,6 +966,11 @@ public class CityScreen extends ArcadeScreen {
                 if (d < r * r && n > 60) canvas.set((int) t.x * 2 - camX + i, (int) t.y * 2 - camY + j,
                         d < r * r / 4 ? 0xFFFFF0A0 : n > 160 ? 0xFFFF9020 : 0xFFD04018);
             }
+        }
+        for (Thing r : rivals.values()) {
+            if (r.hp <= 0) continue;
+            if ((r.kind & Arena.CAR) != 0) paintCar(r, r.x, r.y, r.angle, 0xFFE07820, 0xFFE07820, camX, camY);
+            else paintMan(r, r.x, r.y, r.angle, 0xFFE07820, (r.kind & Arena.MOVING) != 0, camX, camY);
         }
         paintPuffs(camX, camY);
         paintBuildings(camX, camY);
@@ -892,11 +983,12 @@ public class CityScreen extends ArcadeScreen {
         // карта в углу: ты белый, цель жёлтая, полиция синяя
         int mapX = canvas.w - 104, mapY = canvas.h - 104;
         canvas.rect(mapX - 2, mapY - 2, 100, 100, 0xFF101014);
-        canvas.rect(mapX, mapY, 96, 96, 0xFF34363C);
-        for (int i = 0; i < 96; i += 6) {
-            canvas.rect(mapX + i, mapY, 2, 96, 0xFF6A6C74);
-            canvas.rect(mapX, mapY + i, 96, 2, 0xFF6A6C74);
+        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+            int k = CityMap.at(x, y);
+            canvas.set(mapX + x, mapY + y, road(x, y) ? 0xFF6A6C74
+                    : new int[] {0xFF1E4A6E, 0xFF9C9278, 0xFF639A3E, 0xFF3C7032, 0xFFE4E8EE}[k]);
         }
+        if (online) for (Thing r : rivals.values()) if (r.hp > 0) blob(mapX + r.x / T, mapY + r.y / T, 2, 0xFFFF3030);
         for (Thing p : police) blob(mapX + p.x / T, mapY + p.y / T, 2, 0xFF3060FF);
         if (gx >= 0) blob(mapX + gx / T, mapY + gy / T, 3, 0xFFFFE040);
         blob(mapX + px / T, mapY + py / T, 2, 0xFFFFFFFF);
@@ -915,7 +1007,8 @@ public class CityScreen extends ArcadeScreen {
         canvas.draw(g, ox, oy, VW, VH);
         g.drawString(font, "★".repeat(wanted), ox + 60, oy + 3, 0xFFFFD040);
         g.drawString(font, GUNS[gun] + ": " + ammo[gun] + " (Q)", ox + 3, oy + VH - 11, 0xFFFFFF);
-        if (mission < STORY.length && !talking) g.drawString(font, task(), ox + 3, oy + 14, 0xFFFFE040);
+        if (online) g.drawString(font, scores(), ox + 3, oy + 14, 0xFFFFE040);
+        else if (mission < STORY.length && !talking) g.drawString(font, task(), ox + 3, oy + 14, 0xFFFFE040);
         if (boss != null) g.drawString(font, "Дон: " + boss.hp, ox + VW - 50, oy + 3, 0xFFFF6060);
         if (runner != null) g.drawString(font, "Беглец: " + runner.hp, ox + VW - 66, oy + 3, 0xFFFF6060);
         if (talking) {
@@ -930,7 +1023,12 @@ public class CityScreen extends ArcadeScreen {
             g.drawString(font, "Enter ▶", ox + VW - 46, oy + VH - 10, 0xFF80FF80);
         }
         String status = (health <= 0 ? (busted ? "Арестован!" : "Потрачено!") + " Enter — заново  " : "F машина, пробел огонь  ") + "Деньги: " + money;
-        footer(g, mx, my, status, health <= 0 ? "Заработал в Городе: " + money : null);
+        if (online) status = health <= 0 ? "Тебя убили! Enter — возродиться" : "F машина, пробел огонь, Q оружие";
+        g.drawCenteredString(font, status, left + W / 2, top + H - 34, 0xFFFFFF);
+        if (!online) button(g, mx, my, left + 8, top + H - 20, 70, 16, "Заново", this::restart);
+        if (!online && health <= 0) button(g, mx, my, left + 88, top + H - 20, 80, 16, "Поделиться",
+                () -> com.craftphone.Net.send(com.craftphone.Net.POST, 0, null, "Заработал в Городе: " + money));
+        button(g, mx, my, left + W - 120, top + H - 20, 112, 16, online ? "Выйти из сети" : "Мультиплеер", this::toggleOnline);
     }
 
     /** Портрет собеседника 16×18, нарисованный крупными пикселями. */
@@ -977,8 +1075,8 @@ public class CityScreen extends ArcadeScreen {
 
     @Override
     public void removed() {
+        if (online) toggleOnline();
         if (mission < STORY.length) save();
-        canvas.close();
         canvas.close();
         super.removed();
     }
@@ -986,11 +1084,124 @@ public class CityScreen extends ArcadeScreen {
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
         if (key == 257 || key == 335) {
-            if (health <= 0) spawn();
+            if (online) {
+                if (health <= 0) ArenaClient.send(Arena.RESPAWN, Arena.CITY, 0, 0);
+            } else if (health <= 0) spawn();
             else talking = false;
         } else if (key == 70) enterOrExit();
         else if (key == 81) gun = (gun + 1) % GUNS.length;
         else return super.keyPressed(key, scan, mods);
         return true;
+    }
+
+    // ---------- мультиплеер: свободная охота на острове ----------
+
+    private void toggleOnline() {
+        online = !online;
+        rivals.clear();
+        heardShots.clear();
+        if (!online) {
+            ArenaClient.leave(Arena.CITY);
+            spawn();
+            return;
+        }
+        ArenaClient.join(Arena.CITY);
+        life = -1;
+        talking = false;
+        wanted = 0;
+        car = boss = runner = null;
+        goalX = goalY = -1000;
+        for (List<Thing> l : List.of(cars, police, people, gang, cops, bullets, cash, pickups, booms, puffs, skids)) l.clear();
+    }
+
+    private void netTick() {
+        Arena.State s = ArenaClient.state(Arena.CITY);
+        Arena.Player me = ArenaClient.me(s);
+        if (me == null) return;
+        if (me.life() != life) { // появление: восемь разных точек острова
+            life = me.life();
+            int[] at = ROADS.get(ROADS.size() * (me.spawn() % 8) / 8);
+            px = at[0] * T + 8;
+            py = at[1] * T + 8;
+            health = heard = 100;
+            speed = 0;
+            car = null;
+            ammo[0] = 150;
+            ammo[1] = 200;
+            ammo[2] = 8;
+        }
+        if (me.hp() < health) {
+            flash = 3;
+            if (me.hp() > 0) Sounds.hurt();
+            else Sounds.lose();
+        }
+        health = me.hp();
+        time++;
+        if (cooldown > 0) cooldown--;
+        if (flash > 0) flash--;
+        boolean moving = false;
+        if (health > 0) {
+            double x = px, y = py;
+            drive();
+            moving = x != px || y != py;
+            if (held(32, 32)) shoot();
+        } else car = null;
+        effects();
+        booms.removeIf(t -> --t.hp <= 0);
+        rivals.keySet().removeIf(id -> s.players().stream().noneMatch(p -> p.id() == id));
+        for (Arena.Player p : s.players()) {
+            if (p.id() == s.me() || p.x() == 0 && p.y() == 0) continue;
+            Thing r = rivals.computeIfAbsent(p.id(), id -> new Thing(p.x(), p.y(), 100, 0));
+            boolean jump = Math.hypot(p.x() - r.x, p.y() - r.y) > 80;
+            r.x = jump ? p.x() : r.x + (p.x() - r.x) * 0.6;
+            r.y = jump ? p.y() : r.y + (p.y() - r.y) * 0.6;
+            r.angle = p.angle();
+            r.hp = p.hp();
+            r.kind = p.flags();
+            Integer before = heardShots.put(p.id(), p.shots());
+            if (before != null && p.shots() != before) { // чужие пули только рисуются, урон шлёт стрелок
+                Thing b = new Thing(r.x, r.y, 18, p.flags() & Arena.WEAPON);
+                b.angle = p.angle();
+                ghosts.add(b);
+                if (near(r, px, py, 250)) Sounds.shot(b.kind == 0 ? 0 : b.kind == 1 ? 2 : 4);
+            }
+        }
+        for (List<Thing> list : List.of(bullets, ghosts)) {
+            for (Iterator<Thing> it = list.iterator(); it.hasNext(); ) {
+                Thing b = it.next();
+                boolean stop = false;
+                for (int i = 0; i < 2 && !stop; i++) {
+                    b.x += Math.cos(b.angle) * 5;
+                    b.y += Math.sin(b.angle) * 5;
+                    stop = solid(b.x, b.y) || list == bullets && hitBy(b);
+                }
+                if (stop) puff(b.x, b.y, 4, 0);
+                if (stop || --b.hp <= 0) {
+                    it.remove();
+                    if (b.kind == 2) {
+                        if (list == bullets) explode(b.x, b.y);
+                        else booms.add(new Thing(b.x, b.y, 12, 0));
+                    }
+                }
+            }
+        }
+        if (car != null && Math.abs(speed) > 2 && time % 4 == 0) { // наезд
+            rivals.forEach((id, r) -> {
+                if (r.hp > 0 && near(r, px, py, 12)) ArenaClient.send(Arena.HIT, Arena.CITY, 50, id);
+            });
+        }
+        if (++beat % 2 == 0) {
+            int flags = gun & Arena.WEAPON | (car != null ? Arena.CAR : 0) | (moving ? Arena.MOVING : 0);
+            ArenaClient.position(Arena.CITY, px, py, angle, flags, shots);
+        }
+    }
+
+    private String scores() {
+        Arena.State s = ArenaClient.state(Arena.CITY);
+        if (s == null) return "Подключение...";
+        StringBuilder out = new StringBuilder("Игроков " + s.players().size() + " ·");
+        s.players().stream().sorted((a, b) -> b.score() - a.score()).limit(3)
+                .forEach(p -> out.append(' ').append(p.name()).append(' ').append(p.score()));
+        return out.toString();
     }
 }

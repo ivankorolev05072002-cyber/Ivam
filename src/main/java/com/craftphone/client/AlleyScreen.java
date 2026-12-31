@@ -6,6 +6,7 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import com.craftphone.Arena;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.fml.loading.FMLPaths;
@@ -71,6 +72,7 @@ public class AlleyScreen extends ArcadeScreen {
         int state, wait; // 0 патруль, 1 проверяет, 2 погоня
         boolean down, found, dead, gone;
         int hp = 100, stun, look;
+        int net; // номер игрока в PvP
     }
 
     private final PixelCanvas canvas = new PixelCanvas(SW, SH);
@@ -103,6 +105,10 @@ public class AlleyScreen extends ArcadeScreen {
     private String failure = "";
     private boolean talking, crouch, running, hidden;
     private String note = "";
+    private final MouseLook mouse = new MouseLook();
+    private boolean pvp;
+    private int round, storyLevel, beat;
+    private Set<Integer> toggles = new HashSet<>();
     private int noteTime;
 
     public AlleyScreen() {
@@ -117,6 +123,7 @@ public class AlleyScreen extends ArcadeScreen {
 
     @Override
     protected void restart() {
+        if (pvp) return;
         if (level >= LEVELS.length) {
             level = 0;
             save();
@@ -391,6 +398,7 @@ public class AlleyScreen extends ArcadeScreen {
     /** Шум слышат все в радиусе и идут проверить. Гром глушит. */
     private void noise(double x, double y, double radius) {
         if (lightning > 0) radius *= 0.4;
+        if (pvp) return;
         for (Guard g : guards) {
             double reach = clear(x, y, g.x, g.y) ? radius : radius * 0.6; // стены глушат
             if (g.down || g.state == 2 || Math.hypot(g.x - x, g.y - y) > reach) continue;
@@ -504,6 +512,7 @@ public class AlleyScreen extends ArcadeScreen {
 
     @Override
     public void tick() {
+        if (pvp && !netTick()) return;
         if (talking || health <= 0 || level >= LEVELS.length) return;
         time++;
         if (noteTime > 0) noteTime--;
@@ -518,7 +527,7 @@ public class AlleyScreen extends ArcadeScreen {
             }
             return;
         }
-        if (finisher > 0) { // тихое убийство: все замирают на полсекунды
+        if (!pvp && finisher > 0) { // тихое убийство: все замирают на полсекунды
             if (--finisher == 0 && victim != null) {
                 victim.down = true;
                 victim = null;
@@ -533,12 +542,16 @@ public class AlleyScreen extends ArcadeScreen {
         if (place() == 0 && time % 12 == 0) Sounds.rain();
         crouch = held(340, 344);
         running = !crouch && held(341, 345);
-        if (held(65, 263)) angle -= 0.11;
-        if (held(68, 262)) angle += 0.11;
+        boolean look = mouse.active();
+        if (look ? held(263, 263) : held(65, 263)) angle -= 0.11;
+        if (look ? held(262, 262) : held(68, 262)) angle += 0.11;
         double go = (held(87, 265) ? 1 : 0) - (held(83, 264) ? 1 : 0);
         double speed = (crouch ? 0.045 : running ? 0.14 : 0.08) * (carried != null ? 0.55 : 1);
-        if (go != 0 && !hidden) {
-            double nx = px + Math.cos(angle) * go * speed, ny = py + Math.sin(angle) * go * speed;
+        double side = look ? (held(68, 68) ? 1 : 0) - (held(65, 65) ? 1 : 0) : 0;
+        if ((go != 0 || side != 0) && !hidden) {
+            double k = speed / Math.max(1, Math.hypot(go, side));
+            double nx = px + (Math.cos(angle) * go - Math.sin(angle) * side) * k;
+            double ny = py + (Math.sin(angle) * go + Math.cos(angle) * side) * k;
             if (!wall(nx + Math.signum(nx - px) * 0.2, py)) px = nx;
             if (!wall(px, ny + Math.signum(ny - py) * 0.2)) py = ny;
             bob += speed * 4;
@@ -559,10 +572,10 @@ public class AlleyScreen extends ArcadeScreen {
         }
         if (flying > 0) throwing();
         if (knifeFlying > 0) knifeFlight();
-        for (Guard g : guards) think(g);
-        if (goal() == 'G' && guards.stream().anyMatch(g -> !g.down && g.state == 2)) fail("Тревога: задание провалено!");
-        if (goal() == 'S' && timer > 0 && --timer == 0) say("Ворота открыты! К выходу!");
-        if (goal() == 'T' && --timer <= 0) fail("Время вышло!");
+        if (!pvp) for (Guard g : guards) think(g);
+        if (!pvp && goal() == 'G' && guards.stream().anyMatch(g -> !g.down && g.state == 2)) fail("Тревога: задание провалено!");
+        if (!pvp && goal() == 'S' && timer > 0 && --timer == 0) say("Ворота открыты! К выходу!");
+        if (!pvp && goal() == 'T' && --timer <= 0) fail("Время вышло!");
         if (health <= 0) return;
         if (time % 600 == 0) for (Item t : items) if (t.type == BOTTLES) t.off = false;
         if (guards.stream().anyMatch(g -> !g.down && g.state == 2) && time % 14 == 0) Sounds.heartbeat();
@@ -574,6 +587,7 @@ public class AlleyScreen extends ArcadeScreen {
                 Sounds.pickup();
             } else if (t.type == MEDKIT && health < 100) {
                 health = Math.min(100, health + 40);
+                if (pvp) ArenaClient.send(Arena.HEAL, Arena.ALLEY, 0, 0);
                 t.off = true;
                 say("Аптечка: +40");
                 Sounds.pickup();
@@ -611,6 +625,7 @@ public class AlleyScreen extends ArcadeScreen {
         if (lamp != null) {
             lamp.off = true;
             relight();
+            share(items.indexOf(lamp));
             say("Фонарь разбит");
         }
         noise(bx, by, 9);
@@ -618,6 +633,7 @@ public class AlleyScreen extends ArcadeScreen {
 
     private void flip(Item s) {
         s.off = !s.off;
+        share(items.indexOf(s));
         for (Item t : items) {
             if (t.type == LAMP && Math.hypot(t.x - s.x, t.y - s.y) < 8 && clear(s.x, s.y, t.x, t.y)) t.dark = s.off;
         }
@@ -679,6 +695,13 @@ public class AlleyScreen extends ArcadeScreen {
             Sounds.blip(500, 300, 0.05);
             return;
         }
+        if (pvp) {
+            int damage = behind(g) ? new int[] {30, 100, 70}[weapon] : new int[] {15, 40, 35}[weapon];
+            hidden = false;
+            ArenaClient.send(Arena.HIT, Arena.ALLEY, damage, g.net);
+            Sounds.thud();
+            return;
+        }
         if (silent(g)) {
             hidden = false;
             victim = g;
@@ -708,6 +731,13 @@ public class AlleyScreen extends ArcadeScreen {
     private void knifeFlight() {
         for (Guard g : guards) {
             if (g.down || Math.hypot(g.x - kx, g.y - ky) > 0.45) continue;
+            if (pvp) {
+                double from = Math.atan2(kdy, kdx);
+                ArenaClient.send(Arena.HIT, Arena.ALLEY, Math.abs(wrap(from - g.angle)) < 1.5 ? 100 : 60, g.net);
+                knifeFlying = 0;
+                Sounds.thud();
+                return;
+            }
             if (g.state != 2) g.hp = 0;
             else g.hp -= 60;
             if (g.hp <= 0) {
@@ -742,7 +772,7 @@ public class AlleyScreen extends ArcadeScreen {
             bdy = Math.sin(angle) * 0.35;
             flying = 18;
             Sounds.blip(500, 250, 0.12);
-        } else if (key == 71 && !hidden) { // G: тащить тело
+        } else if (key == 71 && !hidden && !pvp) { // G: тащить тело
             if (carried != null) carried = null;
             else for (Guard g : guards) {
                 if (g.down && !g.gone && Math.hypot(g.x - px, g.y - py) < 1.2) {
@@ -763,6 +793,7 @@ public class AlleyScreen extends ArcadeScreen {
             } else if (d != null) {
                 if (open[d[1]][d[0]] && Math.hypot(d[0] + 0.5 - px, d[1] + 0.5 - py) < 0.8) return;
                 open[d[1]][d[0]] = !open[d[1]][d[0]];
+                share(10000 + d[1] * N + d[0]);
                 noise(d[0] + 0.5, d[1] + 0.5, crouch ? 1.5 : 3);
                 relight();
             } else if (s != null) {
@@ -1093,11 +1124,12 @@ public class AlleyScreen extends ArcadeScreen {
             for (int x = 0; x < N; x++) canvas.rect(SW - 94 + x * 3, 4 + y * 3, 3, 3, map[y][x] != 0 ? 0xFF50545C : door[y][x] ? 0xFF8A5A30 : indoor[y][x] ? 0xFF24262E : 0xFF14161A);
         }
         for (Item t : items) {
+            if (pvp) break; // в PvP на карте не помечается никто и ничего, кроме тебя
             int c = t.type == EVIDENCE ? 0xFFFFE040 : t.type == EXIT ? 0xFF40FF80 : t.type == DUMPSTER ? 0xFF308040 : 0;
             if (c != 0 && !t.off) canvas.rect(SW - 94 + (int) (t.x * 3), 4 + (int) (t.y * 3), 3, 3, c);
         }
         for (Guard g : guards) {
-            if (!g.down) canvas.rect(SW - 94 + (int) (g.x * 3) - 1, 3 + (int) (g.y * 3), 3, 3, g.state == 2 ? 0xFFFF2020 : 0xFFC06060);
+            if (!pvp && !g.down) canvas.rect(SW - 94 + (int) (g.x * 3) - 1, 3 + (int) (g.y * 3), 3, 3, g.state == 2 ? 0xFFFF2020 : 0xFFC06060);
         }
         canvas.rect(SW - 95 + (int) (px * 3), 3 + (int) (py * 3), 3, 3, 0xFFFFFFFF);
     }
@@ -1106,6 +1138,8 @@ public class AlleyScreen extends ArcadeScreen {
     protected void content(GuiGraphics g, int mx, int my) {
         int ox = left + 6, oy = top + 22;
         boolean won = level >= LEVELS.length;
+        if (won || health <= 0) mouse.release();
+        else angle += mouse.turn();
         if (won) Arrays.fill(canvas.data, 0xFF080A10);
         else {
             paintWorld();
@@ -1117,7 +1151,7 @@ public class AlleyScreen extends ArcadeScreen {
             g.drawString(font, hidden || seen < 0.22 ? "В тени" : seen < 0.5 ? "Полутень" : "На виду", ox + 63, oy + VH - 17, 0xFFFFFFFF);
             String arm = WEAPONS[weapon] + (weapon == 3 ? " " + knives : "") + " · бут. " + bottles;
             g.drawString(font, arm, ox + VW - font.width(arm) - 4, oy + VH - 11, 0xFF80E090);
-            g.drawString(font, task(), ox + 4, oy + 3, 0xFFFFE040);
+            g.drawString(font, pvp ? pvpTask() : task(), ox + 4, oy + 3, 0xFFFFE040);
             if (noteTime > 0) g.drawString(font, note, ox + 4, oy + 14, 0xFFFF9080);
             String hint = hint();
             if (!talking && !hint.isEmpty()) g.drawCenteredString(font, hint, ox + VW / 2, oy + VH / 2 + 22, 0xFFFFFFFF);
@@ -1131,13 +1165,20 @@ public class AlleyScreen extends ArcadeScreen {
             if (!won) g.drawString(font, "Enter ▶", ox + VW - 52, y + h - 11, 0xFF80FF80);
         }
         String status = health <= 0 ? (failure.isEmpty() ? "Тебя поймали!" : failure) + " Enter — заново" : "Пробел удар, 1-4 оружие, E, F бутылка, G тело";
-        footer(g, mx, my, status, won ? "Я прошёл «Тёмный квартал» и спас сестру!" : null);
+        if (pvp) status = health <= 0 ? "Ты выбыл. Жди следующий раунд" : "M или клик — мышь, пробел удар";
+        else if (mouse.active()) status = "Esc — отпустить мышь";
+        g.drawCenteredString(font, status, left + W / 2, top + H - 34, 0xFFFFFF);
+        if (!pvp) button(g, mx, my, left + 8, top + H - 20, 70, 16, "Заново", this::restart);
+        if (won && !pvp) button(g, mx, my, left + 88, top + H - 20, 80, 16, "Поделиться",
+                () -> com.craftphone.Net.send(com.craftphone.Net.POST, 0, null, "Я прошёл «Тёмный квартал» и спас сестру!"));
+        button(g, mx, my, left + W - 120, top + H - 20, 112, 16, pvp ? "Выйти из PvP" : "PvP по сети", this::togglePvp);
     }
 
     /** Подсказка, что можно сделать прямо сейчас. */
     private String hint() {
         if (finisher > 0 || leaving > 0 || health <= 0) return "";
         Guard t = carried == null && weapon != 3 ? target() : null;
+        if (pvp && t != null) return behind(t) ? "Пробел: удар в спину" : "Пробел: удар";
         if (t != null && silent(t)) return weapon == 1 ? "Пробел: тихое убийство" : "Пробел: тихо вырубить";
         if (hidden) return "E: вылезти";
         if (carried != null) return near(DUMPSTER) != null ? "E: спрятать тело" : "";
@@ -1145,7 +1186,7 @@ public class AlleyScreen extends ArcadeScreen {
         if (near(SWITCH) != null) return "E: рубильник";
         if (near(DUMPSTER) != null) return "E: спрятаться";
         for (Guard g : guards) {
-            if (g.down && !g.gone && Math.hypot(g.x - px, g.y - py) < 1.2) return "G: тащить тело";
+            if (!pvp && g.down && !g.gone && Math.hypot(g.x - px, g.y - py) < 1.2) return "G: тащить тело";
         }
         return "";
     }
@@ -1153,7 +1194,13 @@ public class AlleyScreen extends ArcadeScreen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         int ox = left + 6, oy = top + 22;
+        if (mouse.active()) { // курсор спрятан, кнопки под ним не нажимаем
+            if (button == 0) attack();
+            else if (button == 1) act(70);
+            return true;
+        }
         if (button == 0 && !talking && mx >= ox && mx < ox + VW && my >= oy && my < oy + VH) {
+            if (health > 0 && level < LEVELS.length) mouse.capture();
             attack();
             return true;
         }
@@ -1162,8 +1209,13 @@ public class AlleyScreen extends ArcadeScreen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
-        if (key == 257 || key == 335) {
-            if (health <= 0) start();
+        if (key == 256 && mouse.active()) mouse.release();
+        else if (key == 77) {
+            if (mouse.active()) mouse.release();
+            else mouse.capture();
+        } else if (key == 257 || key == 335) {
+            if (pvp) ArenaClient.send(Arena.START, Arena.ALLEY, 0, 0);
+            else if (health <= 0) start();
             else talking = false;
         } else if (key == 69 || key == 70 || key == 71 || key == 32 || key >= 49 && key <= 52) act(key);
         else return super.keyPressed(key, scan, mods);
@@ -1172,7 +1224,160 @@ public class AlleyScreen extends ArcadeScreen {
 
     @Override
     public void removed() {
+        mouse.release();
+        if (pvp) togglePvp();
         canvas.close();
         super.removed();
+    }
+
+    // ---------- PvP: выживает один, на карте никто не помечается ----------
+
+    private void togglePvp() {
+        pvp = !pvp;
+        if (pvp) {
+            storyLevel = level;
+            round = 0;
+            ArenaClient.join(Arena.ALLEY);
+            start();
+            guards.clear();
+            talking = false;
+        } else {
+            ArenaClient.leave(Arena.ALLEY);
+            level = storyLevel;
+            start();
+        }
+    }
+
+    /** Новый раунд: у всех одна и та же карта, места появления выдаёт сервер. */
+    private void arena(int map, int spawn) {
+        level = map;
+        start();
+        talking = false;
+        guards.clear();
+        items.removeIf(t -> t.type == EVIDENCE || t.type == EXIT);
+        toggles = new HashSet<>();
+        List<double[]> spots = spots();
+        double[] at = spots.get(Math.floorMod(spawn, spots.size()));
+        px = at[0];
+        py = at[1];
+    }
+
+    /** Восемь мест как можно дальше друг от друга; у всех игроков получаются одинаковые. */
+    private List<double[]> spots() {
+        List<double[]> free = new ArrayList<>(), chosen = new ArrayList<>();
+        boolean[][] seen = new boolean[N][N];
+        ArrayDeque<int[]> queue = new ArrayDeque<>();
+        queue.add(new int[] {1, 1});
+        seen[1][1] = true;
+        while (!queue.isEmpty()) { // только там, куда можно дойти
+            int[] c = queue.poll();
+            if (!door[c[1]][c[0]]) free.add(new double[] {c[0] + 0.5, c[1] + 0.5});
+            for (int[] n : new int[][] {{c[0] + 1, c[1]}, {c[0] - 1, c[1]}, {c[0], c[1] + 1}, {c[0], c[1] - 1}}) {
+                if (stone(n[0], n[1]) || seen[n[1]][n[0]]) continue;
+                seen[n[1]][n[0]] = true;
+                queue.add(n);
+            }
+        }
+        chosen.add(free.get(0));
+        while (chosen.size() < 8) {
+            double[] best = free.get(0);
+            double far = -1;
+            for (double[] f : free) {
+                double near = 1e9;
+                for (double[] c : chosen) near = Math.min(near, Math.hypot(f[0] - c[0], f[1] - c[1]));
+                if (near > far) {
+                    far = near;
+                    best = f;
+                }
+            }
+            chosen.add(best);
+        }
+        return chosen;
+    }
+
+    private void share(int id) {
+        if (pvp) ArenaClient.send(Arena.TOGGLE, Arena.ALLEY, 0, id);
+    }
+
+    /** Обмен с сервером. false: раунд не идёт или ты выбыл. */
+    private boolean netTick() {
+        Arena.State s = ArenaClient.state(Arena.ALLEY);
+        Arena.Player me = ArenaClient.me(s);
+        int flags = weapon & Arena.WEAPON | (hidden ? Arena.HIDDEN : 0);
+        if (++beat % 2 == 0) ArenaClient.position(Arena.ALLEY, px, py, angle, flags, 0);
+        if (me == null) return false;
+        if (s.playing() && s.round() != round && me.hp() > 0) {
+            round = s.round();
+            arena(s.level(), me.spawn());
+            return false; // сервер ещё не знает нашу новую позицию
+        }
+        if (me.hp() <= 0) health = 0; // в том числе зритель, зашедший посреди раунда
+        if (round != s.round()) return false;
+        if (me.hp() < health) {
+            hurt = 5;
+            Sounds.hurt();
+        }
+        health = me.hp();
+        sync(new HashSet<>(s.toggles()));
+        remote(s);
+        return s.playing();
+    }
+
+    /** Двери, фонари и рубильники, переключённые другими игроками. */
+    private void sync(Set<Integer> now) {
+        Set<Integer> changed = new HashSet<>(now);
+        changed.addAll(toggles);
+        changed.removeIf(i -> now.contains(i) == toggles.contains(i));
+        toggles = now;
+        if (changed.isEmpty()) return;
+        for (int id : changed) {
+            boolean on = now.contains(id);
+            if (id >= 10000 && id < 10000 + N * N) open[(id - 10000) / N][(id - 10000) % N] = on;
+            else if (id >= 0 && id < items.size()) items.get(id).off = on;
+        }
+        for (Item lamp : items) {
+            if (lamp.type != LAMP) continue;
+            lamp.dark = items.stream().anyMatch(w -> w.type == SWITCH && w.off
+                    && Math.hypot(lamp.x - w.x, lamp.y - w.y) < 8 && clear(w.x, w.y, lamp.x, lamp.y));
+        }
+        relight();
+    }
+
+    /** Соперники выглядят как люди квартала; спрятавшихся не видно. */
+    private void remote(Arena.State s) {
+        Map<Integer, Guard> old = new HashMap<>();
+        for (Guard g : guards) old.put(g.net, g);
+        guards.clear();
+        for (Arena.Player p : s.players()) {
+            if (p.id() == s.me() || p.x() == 0 && p.y() == 0) continue;
+            Guard g = old.get(p.id());
+            if (g == null) {
+                g = new Guard();
+                g.net = p.id();
+                g.look = Math.floorMod(p.id(), 3);
+                g.x = p.x();
+                g.y = p.y();
+            }
+            double moved = Math.hypot(p.x() - g.x, p.y() - g.y);
+            if (moved > 0.09 && Math.hypot(g.x - px, g.y - py) < 5 && time % 8 == 0) Sounds.step(); // слышны быстрые шаги
+            g.x = moved > 3 ? p.x() : g.x + (p.x() - g.x) * 0.6;
+            g.y = moved > 3 ? p.y() : g.y + (p.y() - g.y) * 0.6;
+            g.angle = p.angle();
+            g.down = p.hp() <= 0;
+            g.gone = (p.flags() & Arena.HIDDEN) != 0;
+            if (!g.gone) guards.add(g);
+        }
+    }
+
+    private boolean behind(Guard g) {
+        return Math.abs(wrap(Math.atan2(py - g.y, px - g.x) - g.angle)) > 1.6;
+    }
+
+    private String pvpTask() {
+        Arena.State s = ArenaClient.state(Arena.ALLEY);
+        if (s == null) return "Подключение...";
+        if (s.playing()) return "В живых: " + s.players().stream().filter(p -> p.hp() > 0).count();
+        String wait = s.players().size() < 2 ? "Ждём соперников..." : "Игроков: " + s.players().size() + ". Enter — старт";
+        return s.message().isEmpty() ? wait : s.message() + ". " + wait;
     }
 }
