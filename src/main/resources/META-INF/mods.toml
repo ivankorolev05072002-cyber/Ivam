@@ -1,21 +1,18 @@
 modLoader="javafml"
 loaderVersion="[47,)"
-license="MIT"
-
+license="All Rights Reserved"
 [[mods]]
-modId="craftphone"
-version="3.14.0"
-displayName="CraftPhone"
-description="Телефон с соцсетью, сообщениями и мини-играми"
-
-[[dependencies.craftphone]]
+modId="kontibreg"
+version="1.0.0"
+displayName="Контибская регистрация"
+description='''Аккаунты, персонажи-бланки и админ-панель'''
+[[dependencies.kontibreg]]
 modId="forge"
 mandatory=true
 versionRange="[47,)"
 ordering="NONE"
 side="BOTH"
-
-[[dependencies.craftphone]]
+[[dependencies.kontibreg]]
 modId="minecraft"
 mandatory=true
 versionRange="[1.20.1,1.21)"
