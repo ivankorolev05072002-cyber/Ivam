@@ -59,6 +59,8 @@ public class WalletScreen extends PhoneScreen {
         g.drawCenteredString(font, "Баланс: " + d.balance() + " mk", left + W / 2, top + 24, 0xFFD866);
         if (d.frozen()) g.drawCenteredString(font, "Счёт заморожен", left + W / 2, top + 35, 0xFF6666);
 
+        else if (peer == null) g.drawCenteredString(font, "PIN = код для привязки ПК", left + W / 2, top + 35, 0x8892A8);
+
         amount.visible = peer != null;
         pin.visible = peer != null || !d.hasPin();
 
@@ -70,7 +72,7 @@ public class WalletScreen extends PhoneScreen {
             return;
         }
         if (!d.hasPin()) {
-            g.drawString(font, "Придумай PIN:", left + 8, top + 96, 0xAAAAAA);
+            g.drawString(font, "Придумай код:", left + 8, top + 96, 0xAAAAAA);
             button(g, mx, my, left + 6, top + 134, W - 12, 18, "Сохранить PIN", () -> {
                 Net.send(Net.SET_PIN, 0, null, pin.getValue());
                 pin.setValue("");

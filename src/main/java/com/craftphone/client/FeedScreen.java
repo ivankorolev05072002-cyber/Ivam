@@ -65,12 +65,15 @@ public class FeedScreen extends PhoneScreen {
         if (canWrite) button(g, mx, my, left + W - 20, top + 21, 18, 14, composing ? "×" : "+", () -> compose(!composing));
 
         int viewTop = top + 38;
-        if (tab == PAGE && !page.equals(me())) {
+        if (tab == PAGE) {
             UUID target = page;
-            g.drawString(font, ClientState.name(target), left + 5, viewTop + 3, 0xFFD866);
-            String label = ClientState.data.follows().contains(target) ? "Отписаться" : "Подписаться";
-            button(g, mx, my, left + W - 78, viewTop, 74, 14, label, () -> Net.send(Net.FOLLOW, 0, target, ""));
-            viewTop += 17;
+            g.drawString(font, ClientState.name(target), left + 5, viewTop + 1, 0xFFD866);
+            g.drawString(font, "Подписчиков: " + ClientState.followers(target), left + 5, viewTop + 11, 0xAAB4C8);
+            if (!target.equals(me())) {
+                String label = ClientState.data.follows().contains(target) ? "Отписаться" : "Подписаться";
+                button(g, mx, my, left + W - 78, viewTop + 3, 74, 14, label, () -> Net.send(Net.FOLLOW, 0, target, ""));
+            }
+            viewTop += 22;
         }
         int viewBottom = top + H - (composing ? 23 : 2);
 
@@ -114,6 +117,8 @@ public class FeedScreen extends PhoneScreen {
         g.fill(left + 3, y, left + W - 3, y + height - 3, 0xFF2A3142);
         avatar(g, p.author(), left + 5, y + 1, 11);
         g.drawString(font, ClientState.name(p.author()), left + 19, y + 3, 0xFFD866);
+        g.drawString(font, ClientState.followers(p.author()) + " подп.",
+                left + 23 + font.width(ClientState.name(p.author())), y + 3, 0x8892A8);
         hit(left + 5, y + 1, font.width(ClientState.name(p.author())) + 14, 11, () -> open(PAGE, p.author()), null);
         int ty = y + 13;
         if (p.photo()) {

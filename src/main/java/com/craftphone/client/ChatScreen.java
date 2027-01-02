@@ -17,6 +17,7 @@ public class ChatScreen extends PhoneScreen {
     private EditBox input;
 
     private String draft = "";
+    private int viewing; // номер фото, открытого во весь экран
 
     public ChatScreen() { super("Сообщения"); }
 
@@ -43,7 +44,9 @@ public class ChatScreen extends PhoneScreen {
 
     @Override
     protected void back() {
-        if (peer == null) {
+        if (viewing != 0) {
+            viewing = 0;
+        } else if (peer == null) {
             super.back();
         } else {
             Voice.cancelMessage();
@@ -56,8 +59,12 @@ public class ChatScreen extends PhoneScreen {
 
     @Override
     protected void content(GuiGraphics g, int mx, int my) {
-        input.visible = peer != null && !Voice.recording();
+        input.visible = peer != null && !Voice.recording() && viewing == 0;
         UUID me = ClientState.data.me();
+        if (viewing != 0) {
+            photoView(g, mx, my);
+            return;
+        }
         if (peer == null) {
             List<UUID> people = ClientState.data.names().entrySet().stream()
                     .filter(e -> !e.getKey().equals(me))
@@ -98,14 +105,21 @@ public class ChatScreen extends PhoneScreen {
             List<FormattedCharSequence> lines = font.split(Component.literal(
                     m.voiceId() == 0 ? m.text() : m.voiceId() < 0 ? "▶ Видео" : "▶ Голосовое, " + m.seconds() + " с"), W - 46);
             int nth = mine ? myCount++ : 0;
-            int height = lines.size() * 10 + 4;
+            boolean photo = m.seconds() < 0;
+            int height = photo ? 60 : lines.size() * 10 + 4;
             int y = bottom - height;
             if (y < top + 33) break;
-            int w = lines.stream().mapToInt(font::width).max().orElse(0) + 6;
+            int w = photo ? 102 : lines.stream().mapToInt(font::width).max().orElse(0) + 6;
             int x = mine ? left + W - 4 - w : left + 18;
             if (!mine) avatar(g, peer, left + 4, bottom - 11, 11);
             g.fill(x, y, x + w, bottom, mine ? 0xFF3D6B4F : 0xFF3A4152);
-            if (m.voiceId() > 0) {
+            if (photo) {
+                var texture = ClientState.photo(m.voiceId());
+                if (texture != null) {
+                    g.blit(texture, x + 3, y + 3, 96, 54, 0f, 0f, Net.PHOTO_W, Net.PHOTO_H, Net.PHOTO_W, Net.PHOTO_H);
+                }
+                hit(x, y, w, height, () -> viewing = m.voiceId(), null);
+            } else if (m.voiceId() > 0) {
                 hit(x, y, w, height, () -> Net.send(Net.VOICE_GET, m.voiceId(), null, ""), null);
             } else if (m.voiceId() < 0) {
                 hit(x, y, w, height, () -> minecraft.setScreen(new VideoScreen(this, m.voiceId(), "")), null);
@@ -116,7 +130,7 @@ public class ChatScreen extends PhoneScreen {
                     setFocused(input);
                 });
             }
-            for (int j = 0; j < lines.size(); j++) g.drawString(font, lines.get(j), x + 3, y + 3 + j * 10, 0xFFFFFF);
+            for (int j = 0; !photo && j < lines.size(); j++) g.drawString(font, lines.get(j), x + 3, y + 3 + j * 10, 0xFFFFFF);
             bottom = y - 3;
         }
         int by = top + H - 20;
@@ -127,6 +141,17 @@ public class ChatScreen extends PhoneScreen {
         } else {
             button(g, mx, my, left + W - 69, by, 24, 16, editing < 0 ? "OK" : "✎", this::sendMessage);
             button(g, mx, my, left + W - 42, by, 39, 16, "Голос", () -> Voice.startMessage(peer));
+        }
+    }
+
+    /** Фото из чата крупно; его можно сохранить себе. */
+    private void photoView(GuiGraphics g, int mx, int my) {
+        int w = W - 12, h = w * 9 / 16, x = left + 6, y = top + 30;
+        var texture = ClientState.photo(viewing);
+        if (texture != null) g.blit(texture, x, y, w, h, 0f, 0f, Net.PHOTO_W, Net.PHOTO_H, Net.PHOTO_W, Net.PHOTO_H);
+        byte[] bytes = ClientState.bytes(viewing);
+        if (bytes != null && bytes.length == Net.PHOTO_BYTES) {
+            button(g, mx, my, x, y + h + 8, w, 18, "В галерею", () -> Net.sendImage(Net.SAVE_PHOTO, bytes));
         }
     }
 
@@ -141,7 +166,7 @@ public class ChatScreen extends PhoneScreen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
-        if ((key == 257 || key == 335) && peer != null) {
+        if ((key == 257 || key == 335) && peer != null && viewing == 0) {
             sendMessage();
             return true;
         }

@@ -20,7 +20,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 /** Мультиплеер игр на ноутбуке. Здоровье, смерти и победителя считает сервер. */
 @Mod.EventBusSubscriber(modid = CraftPhone.ID)
 public final class Arena {
-    public static final int CITY = 0, ALLEY = 1;
+    public static final int CITY = 0, ALLEY = 1, TANKS = 2;
     public static final int JOIN = 0, LEAVE = 1, POS = 2, HIT = 3, START = 4, TOGGLE = 5, HEAL = 6, RESPAWN = 7;
     /** Флаги игрока. */
     public static final int WEAPON = 3, CAR = 4, HIDDEN = 8, MOVING = 16;
@@ -97,7 +97,7 @@ public final class Arena {
         String message = "";
     }
 
-    private static final Room[] ROOMS = {new Room(), new Room()};
+    private static final Room[] ROOMS = {new Room(), new Room(), new Room()};
     private static int clock;
 
     static void register(SimpleChannel channel) {
@@ -121,7 +121,7 @@ public final class Arena {
     }
 
     private static void apply(ServerPlayer player, Up up) {
-        if (up.mode() != CITY && up.mode() != ALLEY) return;
+        if (up.mode() < 0 || up.mode() >= ROOMS.length) return;
         Room room = ROOMS[up.mode()];
         int id = player.getId();
         if (up.op() == JOIN) {
@@ -138,7 +138,10 @@ public final class Arena {
         me.player = player; // после возрождения в мире объект игрока новый
         me.seen = clock;
         switch (up.op()) {
-            case LEAVE -> room.members.remove(id);
+            case LEAVE -> {
+                room.members.remove(id);
+                if (room.members.isEmpty()) room.toggles.clear(); // пустая комната: стены снова целы
+            }
             case POS -> {
                 if (!Float.isFinite(up.x()) || !Float.isFinite(up.y()) || !Float.isFinite(up.angle())) return;
                 me.x = up.x();
@@ -152,13 +155,16 @@ public final class Arena {
                 if (up.mode() == ALLEY && !room.playing && room.members.size() >= 2) start(room);
             }
             case TOGGLE -> {
-                if (me.hp > 0 && room.toggles.size() < 2000 && !room.toggles.remove(up.id())) room.toggles.add(up.id());
+                if (me.hp <= 0 || room.toggles.size() >= 2000) return;
+                // кирпич в танках только ломается; двери и фонари переключаются туда-обратно
+                if (up.mode() == TANKS) room.toggles.add(up.id());
+                else if (!room.toggles.remove(up.id())) room.toggles.add(up.id());
             }
             case HEAL -> {
                 if (me.hp > 0) me.hp = Math.min(100, me.hp + 40);
             }
             case RESPAWN -> {
-                if (up.mode() == CITY && me.hp <= 0) {
+                if (up.mode() != ALLEY && me.hp <= 0) {
                     me.hp = 100;
                     me.life++;
                     me.spawn = (me.spawn + 3) % 8;
@@ -170,16 +176,16 @@ public final class Arena {
 
     private static void hit(Room room, Up up, Member me) {
         Member target = room.members.get(up.id());
-        boolean city = up.mode() == CITY;
-        if (target == null || target == me || me.hp <= 0 || target.hp <= 0 || !city && !room.playing) return;
-        double reach = city ? 420 : 14;
+        boolean free = up.mode() != ALLEY; // свободная охота с возрождением
+        if (target == null || target == me || me.hp <= 0 || target.hp <= 0 || !free && !room.playing) return;
+        double reach = up.mode() == CITY ? 420 : up.mode() == TANKS ? 190 : 14;
         if (Math.hypot(target.x - me.x, target.y - me.y) > reach) return;
         Integer last = me.lastHit.get(up.id());
         if (last != null && clock - last < 2) return;
         me.lastHit.put(up.id(), clock);
         target.hp = Math.max(0, target.hp - Math.max(1, Math.min(100, up.value())));
         if (target.hp == 0) {
-            if (city) me.score++;
+            if (free) me.score++;
             room.message = name(me) + " убил " + name(target);
         }
     }
@@ -230,7 +236,10 @@ public final class Arena {
                     }
                 }
             }
-            if (room.members.isEmpty()) continue;
+            if (room.members.isEmpty()) {
+                room.toggles.clear();
+                continue;
+            }
             List<Player> players = new ArrayList<>();
             room.members.forEach((id, m) -> players.add(new Player(id, name(m), m.x, m.y, m.angle, m.flags, m.shots,
                     m.hp, m.score, m.spawn, m.life)));
@@ -252,5 +261,6 @@ public final class Arena {
     public static void onStop(ServerStoppedEvent event) {
         ROOMS[CITY] = new Room();
         ROOMS[ALLEY] = new Room();
+        ROOMS[TANKS] = new Room();
     }
 }

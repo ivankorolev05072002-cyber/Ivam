@@ -7,7 +7,7 @@ import org.lwjgl.glfw.GLFW;
 final class MouseLook {
     private static final double SENSITIVITY = 0.004; // радиан на пиксель
     private boolean active;
-    private double last;
+    private double last, lastY;
 
     boolean active() { return active; }
 
@@ -19,11 +19,26 @@ final class MouseLook {
         return x[0];
     }
 
+    private static double cursorY() {
+        double[] x = new double[1], y = new double[1];
+        GLFW.glfwGetCursorPos(window(), x, y);
+        return y[0];
+    }
+
+    /** Насколько мышь ушла вверх с прошлого кадра, в радианах. */
+    double lift() {
+        if (!active) return 0;
+        double y = cursorY(), d = lastY - y;
+        lastY = y;
+        return d * SENSITIVITY;
+    }
+
     void capture() {
         if (active) return;
         active = true;
         GLFW.glfwSetInputMode(window(), GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED);
         last = cursorX();
+        lastY = cursorY();
     }
 
     void release() {

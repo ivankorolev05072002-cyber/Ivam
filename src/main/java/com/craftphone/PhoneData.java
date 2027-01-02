@@ -40,12 +40,19 @@ public class PhoneData extends SavedData {
 
     public record Media(int id, byte[] photo, byte[] video) {} // id < 0 у видео
     public final Map<UUID, List<Media>> gallery = new HashMap<>();
-    public record Msg(UUID from, UUID to, String text, int voiceId, byte[] voice) {}
+    public record Msg(UUID from, UUID to, String text, int voiceId, byte[] voice) {
+        /** Фото в чате: номер как у голосового, но с пометкой в тексте, а в voice лежит картинка. */
+        public boolean isPhoto() { return voiceId > 0 && PHOTO_MARK.equals(text); }
+    }
+    static final String PHOTO_MARK = "photo";
+    private static final int MAX_CHAT_PHOTOS = 40;
 
     public final List<Post> posts = new ArrayList<>();       // новые в начале
     public final List<Msg> messages = new ArrayList<>();     // новые в конце
     public final Map<UUID, Set<UUID>> follows = new HashMap<>();
     public record Account(String name, UUID owner) {}
+    /** Привязки: аккаунт ПК -> аккаунт телефона, куда пересылать сообщения. */
+    public final Map<UUID, UUID> links = new HashMap<>();
     public final Map<UUID, Account> accounts = new HashMap<>();
     private int nextId = 1;
     public static final String ADMIN_NAME = "Kontibia";
@@ -69,6 +76,9 @@ public class PhoneData extends SavedData {
         for (Post p : posts) if (p.image == id) return p.photo;
         for (Media m : gallery.getOrDefault(viewer, List.of())) if (m.id() == id) return m.photo();
         for (Image a : avatars.values()) if (a.id() == id) return a.data();
+        for (Msg m : messages) { // фото из чата видят только двое
+            if (m.isPhoto() && m.voiceId() == id && (m.from().equals(viewer) || m.to().equals(viewer))) return m.voice();
+        }
         Image wall = wallPhotos.get(viewer);
         return wall != null && wall.id() == id ? wall.data() : null;
     }
@@ -110,6 +120,8 @@ public class PhoneData extends SavedData {
         vacancies.removeIf(v -> v.author().equals(id));
         posts.forEach(p -> p.likes.remove(id));
         messages.removeIf(m -> m.from().equals(id) || m.to().equals(id));
+        links.remove(id);
+        links.values().removeIf(id::equals);
         follows.remove(id);
         follows.values().forEach(set -> set.remove(id));
         setDirty();
@@ -151,9 +163,20 @@ public class PhoneData extends SavedData {
 
     public void addVoice(UUID from, UUID to, byte[] voice) {
         add(new Msg(from, to, "", nextId++, voice));
-        long count = messages.stream().filter(m -> m.voiceId() > 0).count();
+        long count = messages.stream().filter(m -> m.voiceId() > 0 && !m.isPhoto()).count();
         for (int i = 0; count > MAX_VOICE_MESSAGES; i++) {
-            if (messages.get(i).voiceId() > 0) {
+            if (messages.get(i).voiceId() > 0 && !messages.get(i).isPhoto()) {
+                messages.remove(i--);
+                count--;
+            }
+        }
+    }
+
+    public void addChatPhoto(UUID from, UUID to, byte[] photo) {
+        add(new Msg(from, to, PHOTO_MARK, nextId++, photo));
+        long count = messages.stream().filter(Msg::isPhoto).count();
+        for (int i = 0; count > MAX_CHAT_PHOTOS; i++) {
+            if (messages.get(i).isPhoto()) {
                 messages.remove(i--);
                 count--;
             }
@@ -318,6 +341,9 @@ public class PhoneData extends SavedData {
             f.add(t);
         });
         tag.put("follows", f);
+        CompoundTag ln = new CompoundTag();
+        links.forEach((pc, phone) -> ln.putUUID(pc.toString(), phone));
+        tag.put("links", ln);
         ListTag a = new ListTag();
         accounts.forEach((id, account) -> {
             CompoundTag t = new CompoundTag();
@@ -395,6 +421,8 @@ public class PhoneData extends SavedData {
             CompoundTag t = a.getCompound(i);
             d.accounts.put(t.getUUID("id"), new Account(t.getString("name"), t.getUUID("owner")));
         }
+        CompoundTag ln = tag.getCompound("links");
+        for (String key : ln.getAllKeys()) d.links.put(UUID.fromString(key), ln.getUUID(key));
         if (tag.hasUUID("admin")) d.adminPlayer = tag.getUUID("admin");
         CompoundTag w = tag.getCompound("wallets");
         for (String key : w.getAllKeys()) d.wallets.put(UUID.fromString(key), Wallet.load(w.getCompound(key)));

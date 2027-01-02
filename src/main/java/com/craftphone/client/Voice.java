@@ -37,6 +37,8 @@ public class Voice {
     private static Adpcm codec = new Adpcm();
     private static UUID target;
     private static int frames, hang;
+    private static int silent;      // тиков подряд микрофон ничего не отдавал
+    private static long failedAt;
     private static byte[] preroll;
     private static java.io.ByteArrayOutputStream film; // звук снимаемого видео
     static int level;          // 0..100, для полоски громкости
@@ -79,7 +81,8 @@ public class Voice {
 
     private static boolean open() {
         if (running) return true;
-        if (failed) return false;
+        // занятое устройство пробуем снова: в режиме «по голосу» иначе молчали бы до перезахода
+        if (failed && System.currentTimeMillis() - failedAt < 3000) return false;
         try {
             if (mic == null) {
                 mic = findMic();
@@ -88,10 +91,14 @@ public class Voice {
             mic.flush();
             mic.start();
             running = true;
+            failed = false;
+            silent = 0;
         } catch (Exception e) {
+            if (mic != null) mic.close();
             mic = null;
+            if (!failed) say("Микрофон не найден или занят");
             failed = true;
-            say("Микрофон не найден или занят");
+            failedAt = System.currentTimeMillis();
         }
         return running;
     }
@@ -112,6 +119,12 @@ public class Voice {
         if (mic != null) mic.close();
         mic = null;
         failed = false;
+    }
+
+    /** Начало и конец звонка: открываем микрофон и динамик заново, чтобы звук не «зависал». */
+    static void reopen() {
+        if (!message) reset();
+        Speaker.reopen();
     }
 
     static void toggleMute() {
@@ -187,6 +200,11 @@ public class Voice {
         if (!open()) return;
 
         byte[] pcm = new byte[VoiceNet.SAMPLES * 2];
+        if (mic.available() >= pcm.length) silent = 0;
+        else if (mic.available() == 0 && ++silent > 40) { // 2 секунды без звука: устройство зависло
+            reset();
+            return;
+        }
         while (running && mic.available() >= pcm.length) {
             mic.read(pcm, 0, pcm.length);
             level = amplify(pcm);

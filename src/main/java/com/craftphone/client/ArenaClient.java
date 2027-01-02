@@ -5,7 +5,7 @@ import com.craftphone.Net;
 
 /** Клиентская сторона мультиплеера: последнее состояние комнаты и отправка действий. */
 public final class ArenaClient {
-    private static final Arena.State[] STATES = new Arena.State[2];
+    private static final Arena.State[] STATES = new Arena.State[3];
 
     public static void accept(Arena.State state) {
         if (state.mode() >= 0 && state.mode() < STATES.length) STATES[state.mode()] = state;

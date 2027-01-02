@@ -28,7 +28,8 @@ public class Net {
             APP_INSTALL = 25, APP_REMOVE = 26, STORAGE_UP = 27,
             VIDEO_SEND = 28, SAVE_PHOTO = 29, SAVE_VIDEO = 30, GAL_DEL = 31, GAL_POST = 32, GAL_SEND = 33,
             EDIT_POST = 34, EDIT_PHOTO = 35, EDIT_MSG = 36,
-            CALL_START = 41, CALL_ANSWER = 42, CALL_END = 43;
+            CALL_START = 41, CALL_ANSWER = 42, CALL_END = 43,
+            LINK = 44, UNLINK = 45, PHOTO_SEND = 46;
     public static final int MAX_VIDEO = 2_500_000;   // байт на одно видео
     public static final int CHUNK = 18_000;        // видео уходит на сервер частями
     public static final int MAX_TITLE = 32, MAX_PAY = 20;
@@ -52,7 +53,7 @@ public class Net {
     private static final Map<UUID, Long> LAST_SEND = new HashMap<>();
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-            new ResourceLocation(CraftPhone.ID, "main"), () -> "10", "10"::equals, "10"::equals);
+            new ResourceLocation(CraftPhone.ID, "main"), () -> "18", "18"::equals, "18"::equals);
 
     public static void register() {
         CHANNEL.registerMessage(0, Action.class, Action::write, Action::read, Net::handleAction,
@@ -85,6 +86,11 @@ public class Net {
 
     public static void sendImage(int type, byte[] image) {
         sendImage(type, 0, image);
+    }
+
+    public static void sendImageTo(int type, UUID target, byte[] image) {
+        upload(image);
+        CHANNEL.sendToServer(new Action(type, 0, target, "", NO_PHOTO, ClientState.laptop));
     }
 
     public static void sendImage(int type, int id, byte[] image) {
@@ -173,7 +179,7 @@ public class Net {
                        boolean admin, Set<UUID> frozenAccounts, Map<UUID, Long> balances,
                        Map<UUID, Integer> avatars, int pattern, int wallPhoto, List<VacancyView> vacancies,
                        int apps, int storage,
-                       List<Integer> gallery) {
+                       List<Integer> gallery, Map<UUID, Integer> followers, String linked) {
         void write(FriendlyByteBuf b) {
             b.writeCollection(posts, (o, p) -> {
                 o.writeVarInt(p.id());
@@ -215,6 +221,8 @@ public class Net {
             b.writeVarInt(apps);
             b.writeVarInt(storage);
             b.writeCollection(gallery, (o, v) -> o.writeInt(v));
+            b.writeMap(followers, (o, id) -> o.writeUUID(id), (o, v) -> o.writeVarInt(v));
+            b.writeUtf(linked);
         }
         static Sync read(FriendlyByteBuf b) {
             List<PostView> posts = b.readList(i -> new PostView(
@@ -237,7 +245,8 @@ public class Net {
                     b.readMap(i -> i.readUUID(), i -> i.readVarInt()), b.readVarInt(), b.readVarInt(),
                     b.readList(i -> new VacancyView(i.readVarInt(), i.readUUID(), i.readUtf(), i.readUtf(), i.readUtf())),
                     b.readVarInt(), b.readVarInt(),
-                    b.readList(i -> i.readInt()));
+                    b.readList(i -> i.readInt()),
+                    b.readMap(i -> i.readUUID(), i -> i.readVarInt()), b.readUtf());
         }
     }
 
@@ -402,7 +411,7 @@ public class Net {
         byte[] blob = NO_PHOTO; // загруженная перед этим действием картинка или видео
         if (a.type() == PHOTO || a.type() == VIDEO_POST || a.type() == SET_WALL_PHOTO || a.type() == SET_AVATAR
                 || a.type() == VIDEO_SEND || a.type() == SAVE_PHOTO || a.type() == SAVE_VIDEO
-                || a.type() == EDIT_PHOTO) {
+                || a.type() == EDIT_PHOTO || a.type() == PHOTO_SEND) {
             java.io.ByteArrayOutputStream upload = UPLOADS.remove(player.getUUID());
             if (upload != null) blob = upload.toByteArray();
         }
@@ -458,13 +467,22 @@ public class Net {
             case MESSAGE -> {
                 if (text.isEmpty() || !data.accounts.containsKey(a.target()) || tooFast(player.getUUID())) break;
                 data.addMessage(me, a.target(), text);
+                forward(player, data, me, a.target());
                 notify(player, data, a.target(), "Новое сообщение от " + myName);
                 ding(player, data, a.target());
+            }
+            case LINK -> {
+                if (me.equals(laptopAccount(player, data, a.laptop()))) link(player, data, me, text);
+            }
+            case UNLINK -> {
+                if (me.equals(laptopAccount(player, data, a.laptop()))
+                        && data.accounts.get(me).owner().equals(player.getUUID())) data.links.remove(me);
             }
             case VOICE_SEND -> {
                 byte[] voice = VoiceNet.finishRecording(player);
                 if (voice == null || !data.accounts.containsKey(a.target())) break;
                 data.addVoice(me, a.target(), voice);
+                forward(player, data, me, a.target());
                 notify(player, data, a.target(), "Голосовое сообщение от " + myName);
                 ding(player, data, a.target());
             }
@@ -550,6 +568,7 @@ public class Net {
             case VIDEO_SEND -> {
                 if (blob.length <= PHOTO_BYTES || !data.accounts.containsKey(a.target()) || tooFast(player.getUUID())) break;
                 data.addChatVideo(me, a.target(), Arrays.copyOfRange(blob, PHOTO_BYTES, blob.length));
+                forward(player, data, me, a.target());
                 notify(player, data, a.target(), "Видео от " + myName);
                 ding(player, data, a.target());
             }
@@ -575,10 +594,19 @@ public class Net {
             }
             case GAL_SEND -> {
                 PhoneData.Media m = data.media(me, a.postId());
-                if (m == null || m.video().length == 0 || !data.accounts.containsKey(a.target())
-                        || tooFast(player.getUUID())) break;
-                data.addChatVideo(me, a.target(), m.video());
-                notify(player, data, a.target(), "Видео от " + myName);
+                if (m == null || !data.accounts.containsKey(a.target()) || tooFast(player.getUUID())) break;
+                boolean video = m.video().length > 0;
+                if (video) data.addChatVideo(me, a.target(), m.video());
+                else data.addChatPhoto(me, a.target(), m.photo());
+                forward(player, data, me, a.target());
+                notify(player, data, a.target(), (video ? "Видео от " : "Фото от ") + myName);
+                ding(player, data, a.target());
+            }
+            case PHOTO_SEND -> {
+                if (blob.length != PHOTO_BYTES || !data.accounts.containsKey(a.target()) || tooFast(player.getUUID())) break;
+                data.addChatPhoto(me, a.target(), blob);
+                forward(player, data, me, a.target());
+                notify(player, data, a.target(), "Фото от " + myName);
                 ding(player, data, a.target());
             }
             case EDIT_POST -> {
@@ -620,6 +648,55 @@ public class Net {
         }
     }
 
+    private static Map<UUID, Integer> followers(PhoneData data) {
+        Map<UUID, Integer> count = new HashMap<>();
+        data.follows.values().forEach(set -> set.forEach(id -> count.merge(id, 1, Integer::sum)));
+        return count;
+    }
+
+    private static String linkedName(PhoneData data, UUID pc) {
+        PhoneData.Account phone = data.accounts.get(data.links.get(pc));
+        return phone == null ? "" : phone.name();
+    }
+
+    /** Привязка ПК: игрок у своего ноутбука, телефон в руке, код от кошелька этого телефона. */
+    private static void link(ServerPlayer player, PhoneData data, UUID pc, String code) {
+        UUID phone = PhoneItem.account(player.getMainHandItem());
+        if (phone == null) phone = PhoneItem.account(player.getOffhandItem());
+        String error = null;
+        if (!data.accounts.get(pc).owner().equals(player.getUUID())) error = "Это не твой компьютер";
+        else if (phone == null || !data.accounts.containsKey(phone)) error = "Возьми свой телефон в руку";
+        else if (!data.accounts.get(phone).owner().equals(player.getUUID())) error = "Это не твой телефон";
+        else if (phone.equals(pc)) error = "Этот ПК и телефон уже на одном аккаунте";
+        else if (data.wallet(phone).pin.isEmpty()) error = "Сначала задай код в Кошельке на телефоне";
+        else error = data.wallet(phone).checkPin(code);
+        if (error != null) {
+            tell(player, error);
+            return;
+        }
+        data.links.put(pc, phone);
+        tell(player, "Телефон @" + data.accounts.get(phone).name() + " привязан к ПК");
+    }
+
+    /** Копия только что пришедшего на ПК сообщения уходит на привязанный телефон. */
+    private static void forward(ServerPlayer from, PhoneData data, UUID sender, UUID pc) {
+        UUID phone = data.links.get(pc);
+        if (phone == null || !data.accounts.containsKey(phone) || phone.equals(sender) || phone.equals(pc)) return;
+        PhoneData.Msg last = data.messages.get(data.messages.size() - 1);
+        String who = data.accounts.get(sender).name();
+        if (last.voiceId() == 0) {
+            data.addMessage(pc, phone, cut("От " + who + ": " + last.text(), MAX_TEXT));
+        } else { // голосовое или видео: подпись и сама запись
+            data.addMessage(pc, phone, "От " + who + ":");
+            data.messages.add(new PhoneData.Msg(pc, phone, last.text(), last.voiceId(), last.voice()));
+        }
+        String text = "Сообщение на твой ПК от " + who;
+        for (ServerPlayer p : from.server.getPlayerList().getPlayers()) {
+            if (data.carries(p, phone)) p.displayClientMessage(Component.literal(text), true);
+        }
+        ding(from, data, phone);
+    }
+
     private static String cut(String s, int max) {
         return s.length() > max ? s.substring(0, max) : s;
     }
@@ -634,7 +711,7 @@ public class Net {
         for (int i = data.messages.size() - 1; i >= 0 && messages.size() < 200; i--) {
             PhoneData.Msg m = data.messages.get(i);
             if (m.from().equals(me) || m.to().equals(me)) {
-                messages.add(0, new MsgView(m.from(), m.to(), m.text(), m.voiceId(), m.voiceId() > 0 ? VoiceNet.seconds(m.voice()) : 0));
+                messages.add(0, new MsgView(m.from(), m.to(), m.text(), m.voiceId(), m.isPhoto() ? -1 : m.voiceId() > 0 ? VoiceNet.seconds(m.voice()) : 0));
             }
         }
         Wallet w = data.wallet(me);
@@ -659,7 +736,8 @@ public class Net {
                 w.balance, w.frozen, !w.pin.isEmpty(), List.copyOf(w.history), admin, frozen, balances,
                 avatars, data.patterns.getOrDefault(me, 0), wall == null ? 0 : wall.id(), vacancies,
                 data.apps.getOrDefault(me, 0), data.storage.getOrDefault(me, 0),
-                data.gallery.getOrDefault(me, List.of()).stream().map(PhoneData.Media::id).toList());
+                data.gallery.getOrDefault(me, List.of()).stream().map(PhoneData.Media::id).toList(),
+                followers(data), linkedName(data, me));
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), msg);
     }
 }

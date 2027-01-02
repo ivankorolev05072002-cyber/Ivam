@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.client.gui.GuiGraphics;
 
-/** Фото и видео, сохранённые в памяти телефона. peer != null: выбираем видео для чата. */
+/** Фото и видео, сохранённые в памяти телефона. peer != null: выбираем файл для чата. */
 public class GalleryScreen extends PhoneScreen {
     private final UUID peer;
     private int open; // номер открытого файла, 0 — показан список
@@ -40,13 +40,13 @@ public class GalleryScreen extends PhoneScreen {
             thumb(g, id, x, y, 52, 30);
             hit(x, y, 52, 30, () -> {
                 if (peer == null) open = id;
-                else if (id < 0) {
+                else {
                     Net.send(Net.GAL_SEND, id, peer, "");
                     minecraft.setScreen(new ChatScreen(peer, ""));
                 }
             }, null);
         }
-        if (peer != null) g.drawCenteredString(font, "Нажми на видео", left + W / 2, top + H - 14, 0xAAB4C8);
+        if (peer != null) g.drawCenteredString(font, "Нажми, чтобы отправить", left + W / 2, top + H - 14, 0xAAB4C8);
     }
 
     private void thumb(GuiGraphics g, int id, int x, int y, int w, int h) {
@@ -71,6 +71,11 @@ public class GalleryScreen extends PhoneScreen {
                         minecraft.setScreen(new ChatScreen(to, ""));
                     })));
         } else {
+            button(g, mx, my, x, y + 20, 160, 16, "Отправить другу", () -> minecraft.setScreen(
+                    new SendScreen(this, to -> {
+                        Net.send(Net.GAL_SEND, id, to, "");
+                        minecraft.setScreen(new ChatScreen(to, ""));
+                    })));
             button(g, mx, my, x, y, 160, 16, "Редактировать", () -> {
                 byte[] bytes = ClientState.bytes(id);
                 if (bytes != null && bytes.length == Net.PHOTO_BYTES) {

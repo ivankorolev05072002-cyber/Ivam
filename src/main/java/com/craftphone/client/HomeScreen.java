@@ -36,6 +36,7 @@ public class HomeScreen extends PhoneScreen {
             icons.add(new Icon("Видео", "▶", 0xFF9B3535, Camera::startVideo));
             icons.add(new Icon("Микрофон", "♪", 0xFFB0455A, () -> minecraft.setScreen(new VoiceScreen(true))));
         } else {
+            icons.add(new Icon("Мой телефон", "☎", 0xFF2F7A5A, () -> minecraft.setScreen(new LinkScreen())));
             icons.add(new Icon("TanniaApps", "♨", 0xFF1B2838, () -> minecraft.setScreen(new SteamScreen())));
             if (ClientState.data.admin()) {
                 icons.add(new Icon("Банк", "Б", 0xFF2E7D87, () -> minecraft.setScreen(new BankScreen())));

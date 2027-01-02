@@ -30,6 +30,7 @@ public class CallScreen extends PhoneScreen {
             return;
         }
         Speaker.stop(Sounds.RING);
+        if ((state == Calls.TALKING) != (msg.state() == Calls.TALKING)) Voice.reopen();
         state = msg.state();
         name = msg.name();
         ticks = 0;

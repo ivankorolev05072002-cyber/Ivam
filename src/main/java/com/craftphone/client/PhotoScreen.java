@@ -94,11 +94,19 @@ public class PhotoScreen extends PhoneScreen {
         if (caption.visible) g.drawString(font, "Подпись к посту:", left + 6, top + 147, 0xAAAAAA);
         String done = switch (purpose) {
             case POST -> editId != 0 ? "Сохранить" : "Опубликовать";
-            case WALLPAPER -> "Поставить на фон";
-            case AVATAR -> "Сделать аватаром";
+            case WALLPAPER -> "На фон";
+            case AVATAR -> "Аватар";
         };
-        button(g, mx, my, left + 6, top + 180, W - 12, 18, done, this::finish);
+        button(g, mx, my, left + 6, top + 180, editId != 0 ? W - 12 : half, 18, done, this::finish);
         if (editId != 0) return;
+        button(g, mx, my, left + 10 + half, top + 180, half, 18, "Другу", () -> {
+            refresh();
+            byte[] result = edited;
+            minecraft.setScreen(new SendScreen(this, to -> {
+                Net.sendImageTo(Net.PHOTO_SEND, to, result);
+                minecraft.setScreen(new ChatScreen(to, ""));
+            }));
+        });
         button(g, mx, my, left + 6, top + 202, half, 18, "Переснять", () -> Camera.start(purpose));
         button(g, mx, my, left + 10 + half, top + 202, half, 18, "В галерею", () -> {
             refresh();

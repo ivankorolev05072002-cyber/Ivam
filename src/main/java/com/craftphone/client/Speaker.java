@@ -13,7 +13,7 @@ class Speaker {
     private static final Set<UUID> PLAYING = new HashSet<>();
     static final UUID VIDEO = new UUID(0, 2); // звук видео
     private static final Map<UUID, Integer> WAITING = new HashMap<>();
-    private static Thread thread;
+    private static volatile Thread thread;
 
     static synchronized void push(UUID who, short[] frame) {
         Deque<short[]> queue = QUEUES.computeIfAbsent(who, k -> new ArrayDeque<>());
@@ -25,6 +25,9 @@ class Speaker {
             thread.start();
         }
     }
+
+    /** Старый поток закроет устройство, новый откроет его при следующем звуке. */
+    static synchronized void reopen() { thread = null; }
 
     static synchronized void stop(UUID who) {
         QUEUES.remove(who);
@@ -66,7 +69,7 @@ class Speaker {
             line.open(Voice.FORMAT, VoiceNet.SAMPLES * 2 * 4);
             line.start();
             byte[] out = new byte[VoiceNet.SAMPLES * 2];
-            while (true) {
+            while (Thread.currentThread() == thread) {
                 int[] sum = mix();
                 // Устройство всегда получает данные, даже в тишине: иначе оно
                 // по кругу повторяет последний кусочек звука.
